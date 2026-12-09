@@ -309,13 +309,15 @@ async function send(c) {
   if (port && port.writable) { const w = port.writable.getWriter(); await w.write(enc.encode(c + '\n')); w.releaseLock(); }
   else if (ble) { bleq = bleq.then(() => ble.writeValueWithoutResponse(enc.encode(c + '\n'))).catch(() => {}); return bleq; }
 }
+/* the keychain has no clock of its own that survives a reset: whenever it answers, it gets the computer's time and zone */
+function syncTime() { send(`time ${Math.floor(Date.now() / 1000)} ${-new Date().getTimezoneOffset()}`); }
 function onLine(l) {
   if (l.startsWith('@S ')) {
     alive = Date.now();
     const s = JSON.parse(l.slice(3));
     $('mood').textContent = s.m;
     $('bat').textContent = s.bat >= 0 ? `${s.bat}%${s.ch ? ' · заряжается' : ''}` : '—';
-  } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); }
+  } else if (l.startsWith('@C ')) { cfg = JSON.parse(l.slice(3)); fill(); syncTime(); }
   else if (l.startsWith('@B ') && batRows) {
     if (l === '@B end') {
       const csv = 'seq,uptime_s,mv,percent,charging,usb,eco,screen_lit_percent\n' + batRows.map(r => {
@@ -492,8 +494,21 @@ $('flash').onclick = async () => {
     await transport.setRTS(false);
     await transport.disconnect();
     $('prog').style.width = '100%';
-    $('flashState').textContent = 'Готово! Пип перезагружается. Через несколько секунд нажми «Подключить по кабелю», чтобы настроить его.';
+    $('flashState').textContent = 'Готово! Пип перезагружается, сейчас подключусь к нему и выставлю время...';
     state('Не подключён', false);
+    /* after the reset the keychain comes back as a new USB device: find it among the ports this page may use, open it;
+       its answer to "config" sets the time (onLine -> syncTime) */
+    let back = false;
+    for (let t = 0; t < 24 && !back; t++) {
+      await new Promise(r => setTimeout(r, 750));
+      const ports = [p, ...(await navigator.serial.getPorts()).filter(x => x !== p && x.getInfo().usbVendorId === 0x303a)];
+      for (const q of ports) {
+        try { await openPort(q); back = true; break; } catch (e) { port = null; }
+      }
+    }
+    for (let t = 0; back && !cfg && t < 100; t++) await new Promise(r => setTimeout(r, 100));
+    $('flashState').textContent = back && cfg ? 'Готово! Пип обновлён, время выставлено.'
+      : 'Готово! Пип перезагружается. Через несколько секунд нажми «Подключить по кабелю» — заодно выставится время.';
   } catch (e) {
     $('flashState').textContent = 'Не получилось: ' + (e.message || e) + '. Загляни в «Не получается?» ниже.';
   }
