@@ -16,6 +16,7 @@
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  Y              next menu style (honeycomb, carousel, list)
                  H<n>           theme: 0 Тишина, 1 Приборка, 2 Apple, 3 Диагностика
+                 I<n>           the clock's face: 0 dots, 1 hands, 2 rings, 3 terminal, 4 words; -1 the theme's own
                  K<knob>=<v>    set a mood-tree knob (pet_knobs[] in ui/pet.c), e.g. Kmeet_shy=1
                  R[name]        a rare card now (stoned or pinkeye; random without a name)
                  L<0|1|2> N C<0|1> M<0|1>  the fake iPhone: link off/pairing/on, a notification, a call, music
@@ -122,6 +123,7 @@ static void run_event(const char *ev)
     else if (ev[0] == 'E') pip_eco(atoi(ev + 1) != 0);
     else if (ev[0] == 'Y') shell_set_menu_style((shell_menu_style() + 1) % 3);
     else if (ev[0] == 'H') shell_set_theme(atoi(ev + 1));
+    else if (ev[0] == 'I') clock_face_set(atoi(ev + 1));
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
     else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
@@ -241,9 +243,9 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           fake_host_report());
+           clock_face_get(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

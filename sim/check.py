@@ -260,6 +260,23 @@ _, st = run("0.1:H1 " + flick0 + " 1.2:d233,300 1.25:m233,260 1.3:m233,244 1.6:u
 ok &= check("list menu: drag up a row, hold, let go, tap the middle -> care", st["screen"] == "care", st)
 _, st = run("0.1:H3 0.2:P 0.5:d233,330 0.53:m233,280 0.56:m233,230 0.59:m233,180 0.6:u 2.2:P", 2.6)
 ok &= check("list menu: a flick coasts several rows and lands on one", st["screen"] not in ("menu", "clock", "care", "qr"), st)
+# the clock's faces: hold the face to pick one; swipe, tap / top keeps it, bottom leaves it as it was
+hold = "0.05:H1 0.2:oclock 0.5:d233,233 1.3:u"
+swipe = lambda t: f"{t}:d340,240 {t + .03:.2f}:m280,240 {t + .06:.2f}:m200,240 {t + .09:.2f}:m120,240 {t + .1:.2f}:u"
+_, st = run(hold + " " + swipe(1.5) + " 2.2:d233,233 2.25:u", 2.6)
+ok &= check("clock: hold, swipe left, tap -> the word face, still in the clock", st["face"] == "4" and st["screen"] == "clock", st)
+_, st = run(hold + " " + swipe(1.5) + " 2.2:B", 2.6)
+ok &= check("clock picker: bottom button leaves the face as it was", st["face"] == "-1" and st["screen"] == "clock", st)
+_, st = run("0.05:I4 " + hold + " 1.5:d120,240 1.53:m180,240 1.56:m260,240 1.59:m340,240 1.6:u 2.2:P", 2.6)
+ok &= check("clock picker: back to the theme's own face -> -1 (it follows the theme)", st["face"] == "-1", st)
+_, st = run(hold + " 1.32:d233,150 1.35:m233,230 1.38:m233,310 1.41:m233,390 1.44:u", 2.2)
+ok &= check("clock picker: swipe down leaves to the menu, no face picked", st["face"] == "-1" and st["screen"] == "menu", st)
+_, st = run("0.05:H1 0.2:oclock 0.5:d233,233 0.9:u 1.2:P", 1.5)
+ok &= check("clock: a short hold is no picker (the top button goes back)", st["screen"] == "menu", st)
+for theme in (1, 3):
+    faces, _ = zip(*[run(f"0.05:H{theme} 0.1:I{f} 0.2:oclock", 0.6, f"face{f}") for f in (-1, 0, 1, 2, 4)])
+    same = [i for i in range(1, 5) for j in range(i) if faces[i].tobytes() == faces[j].tobytes() and not (theme == 1 and {i, j} == {0, 2})]
+    ok &= check(f"theme {theme}: every face draws something of its own", not same and all(f.getbbox() for f in faces), same)
 app_ids = ["bt", "clock", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
