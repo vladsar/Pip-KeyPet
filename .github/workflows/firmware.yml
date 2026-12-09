@@ -1,0 +1,42 @@
+# Собирает прошивку для панели (docs/firmware/firmware.js) на серверах GitHub, без ESP-IDF у себя:
+# при каждом изменении ui/ или firmware/ в main, или вручную (Actions -> Прошивка -> Run workflow).
+# Готовый firmware.js коммитится обратно, и панель на GitHub Pages сразу прошивает новую версию.
+name: Прошивка
+on:
+  push:
+    branches: [main]
+    paths: ['ui/**', 'firmware/**', 'tools/release.sh', '.github/workflows/firmware.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: firmware
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка
+        shell: bash
+        env:
+          KEYPET_PUBLIC: 1
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware && idf.py -B build-release build
+      - name: Упаковка для панели (tools/release.sh)
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          bash tools/release.sh
+      - name: Коммит firmware.js
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/firmware/firmware.js
+          git diff --cached --quiet && exit 0
+          git commit -m "Прошивка для панели: сборка ${GITHUB_SHA::7}"
+          git push
