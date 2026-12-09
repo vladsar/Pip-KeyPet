@@ -50,7 +50,10 @@ brightness, theme, features, notification privacy) and flashing with esptool-js 
 pet, settings, bonds - survives). Works as a plain file (`Pip-Windows.bat` / `Pip-Mac.command` / `Pip-Linux.sh` open it
 in Chrome/Edge) and from GitHub Pages. `docs/debug.html` is the developer page (USB/Bluetooth buttons, or served by
 `tools/pipdebug.py`). Board commands for settings: `name first|last|org`, `link i service|handle|url`, `power s`,
-`bright %`, `theme i`, `privacy i`, `feat i 0|1`, `eco 0|1`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
+`bright %`, `theme i`, `privacy i`, `feat i 0|1`, `eco 0|1`, `face i`, `config` (answers `@C {json}`); all persisted by main.c in NVS.
+The clock: the iPhone sets it (CTS, ble.c), or the panel: on every `@C` it sends `time <utc s> <zone min>` (debug.c), and
+right after flashing it finds the keychain again (`navigator.serial.getPorts()`) to do it. The zone is kept in NVS (`tz`,
+main.c `tz_load/tz_keep`); the clock itself is lost on a chip reset (no RTC in use), then Pip goes on from his last save.
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
@@ -70,6 +73,11 @@ how long an urge has held). Every threshold is a knob in `pet_tune`, named in `p
 `K<name>=<v>`). Reactions (`react()`) override it for seconds. Touch, IMU (`imu.c`: tilt, shake, face-down, upside
 down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `pip.c`), battery, the phone (`pip_phone`, `pip_note`),
 games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `pip_feature()` switches inputs off.
+Hold the face still for 0.65 s: the **action panel** (`acts[]` in pip.c: one line = one more round button,
+`pip_panel_close/shown`, a side button or a tap outside closes it, pipsim status `panel=`); the face rises (`s.lift`) to
+make room. Feeding is a scene, `meal_*`: a cookie (`doodle_cookie`, bites cut out of it) flies in, three bites and the
+rest with crumbs, chomps (squash, a dip, a blink, VOICE_NOM), then content or too full; `pip_action(PIP_ACT_FEED)`
+(the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
