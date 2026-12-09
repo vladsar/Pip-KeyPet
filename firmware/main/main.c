@@ -147,6 +147,27 @@ static void theme_keep(void)
     nvs_close(h);
 }
 
+/* the clock's face picked by holding it (CLOCK_*, -1 = the theme's own), kept across restarts like the theme */
+static int dial_saved = -1;
+static void dial_load(void)
+{
+    nvs_handle_t h;
+    int8_t v;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_i8(h, "face", &v) == ESP_OK) clock_face_set(v), dial_saved = clock_face_get();
+    nvs_close(h);
+}
+
+static void dial_keep(void)
+{
+    int v = clock_face_get();
+    if (v == dial_saved) return;
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i8(h, "face", (int8_t)v) == ESP_OK) nvs_commit(h), dial_saved = v;
+    nvs_close(h);
+}
+
 static void pet_save(void)
 {
     nvs_handle_t h;
@@ -403,6 +424,7 @@ static void sensors_task(void *arg)
         if (pwr) shell_button(PIP_BTN_PWR);
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         theme_keep();
+        dial_keep();
         pip_info_t in;
         pip_get_info(&in);
         panel_want = pip_display_level();
@@ -820,6 +842,7 @@ void app_main(void)
     ui_lock();
     lv_rand_set_seed(esp_random());
     theme_load(); /* before the UI is built in it */
+    dial_load();
     privacy_load();
     settings_load();
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
