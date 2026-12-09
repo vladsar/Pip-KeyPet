@@ -16,12 +16,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5
+    env:
+      KEYPET_PUBLIC: 1
+      # не искать новые версии компонентов: dependencies.lock закреплён, а поиск спотыкается о $CONFIG{LV_USE_FREETYPE}
+      IDF_COMPONENT_CHECK_NEW_VERSION: 0
     steps:
       - uses: actions/checkout@v4
       - name: Сборка
         shell: bash
-        env:
-          KEYPET_PUBLIC: 1
         run: |
           git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh" > /dev/null
