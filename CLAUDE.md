@@ -85,6 +85,14 @@ text live, it costs ~45 ms a frame on the board.
 (`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
 The chosen theme persists in NVS (main.c `theme_load/theme_keep`).
 
+**Clock faces** (`ui/apps.c`, "clock"): a theme brings its own face (`th->clock`), the owner may pick another
+(`clock_face_get/set`, -1 = the theme's own; NVS key `face`, main.c `dial_load/dial_keep`, debug `face i`).
+Holding the clock still for 0.6 s opens the picker: each face is built off screen, `lv_snapshot` (LV_USE_SNAPSHOT in
+both configs) and shrunk once to a round RGB565A8 card, so swiping only moves images; the first card is made at once,
+the rest by a timer. A new face: a `CLOCK_*` value (append it: the number is what NVS keeps), its branch in
+`face_build` and `face_update`, a name in `FACE_NAME`, a place in `FACE_ORDER`. `CLOCK_BLOCKS` is the terminal's only
+(`face_fits`). pipsim: `I<n>` sets the face, the status line shows `face=`.
+
 **iPhone** (`ui/phone.c` UI model ↔ `firmware/main/ble.c`, `sim/fakephone.c` in the sim): NimBLE peripheral
 advertising as a HID keyboard "Pip"; ANCS notifications/calls, AMS music, CTS time, HID volume-up = camera shutter.
 Three connections: the phone, the debug page (whoever writes the debug service within 4 s is the page) and a computer
