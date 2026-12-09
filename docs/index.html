@@ -335,14 +335,21 @@ async function readLoop() {
   try {
     while (port && port.readable) {
       reader = port.readable.getReader();
-      for (;;) {
-        const {value, done} = await reader.read();
-        if (done) break;
-        acc += dec.decode(value, {stream: true});
-        let i;
-        while ((i = acc.indexOf('\n')) >= 0) { onLine(acc.slice(0, i).replace(/\r$/, '')); acc = acc.slice(i + 1); }
-      }
-      reader.releaseLock();
+      try {
+        for (;;) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          acc += dec.decode(value, {stream: true});
+          let i;
+          while ((i = acc.indexOf('\n')) >= 0) {
+            const l = acc.slice(0, i).replace(/\r$/, '');
+            acc = acc.slice(i + 1);
+            /* a line that does not parse (-inf from a silent mic, a log line cut into it) is skipped: before, it ended
+               the loop with the port still locked, so the flasher could not open the port again ("already open") */
+            try { onLine(l); } catch (e) {}
+          }
+        }
+      } finally { reader.releaseLock(); }
     }
   } catch (e) { /* unplugged */ }
   reader = null;
@@ -368,6 +375,7 @@ async function closePort() {
 }
 function state(text, on) { $('state').textContent = text; document.body.classList.toggle('linked', on); }
 $('usb').onclick = async () => {
+  if (port) { state('По кабелю', true); return; } /* already linked: opening it again only fails */
   try { await openPort(await navigator.serial.requestPort({filters: [{usbVendorId: 0x303a}]})); }
   catch (e) { if (e.name !== 'NotFoundError') state('Не вышло: ' + e.message, false); }
 };
@@ -458,6 +466,8 @@ $('flash').onclick = async () => {
     for (let t = 0; !cfg && t < 60; t++) await new Promise(r => setTimeout(r, 100));
     if (cfg) { await send('update'); await new Promise(r => setTimeout(r, 600)); }
     const p = await closePort();
+    if (p.readable || p.writable) { await new Promise(r => setTimeout(r, 300)); try { await p.close(); } catch (e) {} }
+    if (p.readable || p.writable) throw new Error('порт ещё занят — обнови страницу (Cmd+R / Ctrl+R) и сразу нажми «Прошить»');
     const transport = new Transport(p, true);
     const loader = new ESPLoader({transport, baudrate: 921600, terminal: {clean() {}, writeLine() {}, write() {}}});
     $('flashState').textContent = 'Связываюсь с брелоком...';
