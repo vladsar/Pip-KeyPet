@@ -686,6 +686,7 @@ void shell_button(int id)
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     lv_obj_t *now = lv_screen_active();
     if (now == sh.pip_scr) {
+        if (pip_panel_close()) return; /* a button first closes the action panel */
         if (id == PIP_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
         else pip_meet();
     } else if (now == sh.menu_scr) {

@@ -163,6 +163,7 @@ static struct {
     bool meet_pending;
     spring_t shape[2][SHAPE_N];
     spring_t open, squash, look_x, look_y, head_yaw, head_pitch, head_roll, dizzy;
+    spring_t lift; /* px the face rises to make room: the action panel, a meal */
     spring_t tint[3], blush, tremble, nod, wag;
     const char *text_shown;
     float wink_t, next_wink;
@@ -294,12 +295,12 @@ void pip_battery(int pct, bool charging)
     s.bat_pct = pct, s.bat_charging = charging;
 }
 
+static void meal_start(float x, float y);
 void pip_action(int act)
 {
-    int r = pet_event(&s.pet, act == PIP_ACT_FEED ? PET_FEED : PET_PLAY);
-    if (r >= 0)
-        react(r, 2.0f, act == PIP_ACT_PLAY ? (r == PIP_NO ? "worn out" : "play")
-                       : r == PIP_NAUSEOUS ? "too full" : r == PIP_DISGUSTED ? "enough" : "yum");
+    if (act == PIP_ACT_FEED) { meal_start(SCR / 2, SCR + 60); return; } /* the food comes up from below and he eats it */
+    int r = pet_event(&s.pet, PET_PLAY);
+    if (r >= 0) react(r, 2.0f, r == PIP_NO ? "worn out" : "play");
 }
 
 void pip_game(int result)
@@ -535,6 +536,243 @@ static void effects(int fx, float dt)
     lv_obj_set_pos(s.rain_cloud, SCR / 2 - 85 + (int32_t)(sinf(s.t * 0.7f) * 10), 26); /* the cloud drifts a little */
 }
 
+/* ---------- the action panel: hold the face still, round buttons come up under the eyes ---------- */
+#define HOLD_MS 650        /* a still finger this long on the face opens it */
+#define PANEL_Y 368        /* the buttons' centres */
+#define BTN_D 96
+#define BTN_ICON 64
+#define PANEL_IDLE_S 8.0f  /* left alone, it goes */
+#define LIFT 62.0f         /* the face rises this much to make room for it, and for a meal */
+
+static void icon_cookie(uint32_t *px, int w, int h)
+{
+    float k = w / 100.0f;
+    const float bite[][3] = {{w / 2 + 22 * k, h / 2 - 34 * k, 18 * k}, {w / 2 + 37 * k, h / 2 - 16 * k, 14 * k}, {w / 2 + 7 * k, h / 2 - 41 * k, 14 * k}};
+    doodle_cookie(px, w, h, bite, 3);
+}
+
+/* what the panel offers, a round button each: one line here is one more button */
+static const struct {
+    const char *name;
+    void (*icon)(uint32_t *px, int w, int h);
+    uint32_t disc;
+    void (*run)(float x, float y); /* x, y: where its button was */
+} acts[] = {
+    {"Покормить", icon_cookie, 0x2E241C, meal_start},
+};
+#define N_ACTS (int)(sizeof acts / sizeof acts[0])
+
+static struct {
+    lv_obj_t *root; /* a full-screen catcher: a press outside the buttons closes it */
+    lv_obj_t *btn[N_ACTS];
+    lv_draw_buf_t *icons[N_ACTS]; /* drawn once */
+    float idle;
+} pnl;
+
+bool pip_panel_shown(void) { return pnl.root != NULL; }
+bool pip_panel_close(void)
+{
+    if (!pnl.root) return false;
+    lv_obj_delete_async(pnl.root); /* maybe from one of its own events */
+    pnl.root = NULL;
+    return true;
+}
+
+static void panel_outside(lv_event_t *e) { (void)e; pip_panel_close(); }
+static void panel_pick(lv_event_t *e)
+{
+    int i = (int)(intptr_t)lv_event_get_user_data(e);
+    float x = lv_obj_get_x(pnl.btn[i]) + BTN_D / 2.0f;
+    pip_panel_close();
+    acts[i].run(x, PANEL_Y);
+}
+static void slide(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+
+static void panel_open(void)
+{
+    if (pnl.root) return;
+    lv_obj_t *r = pnl.root = lv_obj_create(lv_obj_get_parent(s.canvas)); /* built anew each time: the theme may have changed */
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, SCR, SCR);
+    lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(r, panel_outside, LV_EVENT_PRESSED, NULL);
+    for (int i = 0; i < N_ACTS; i++) {
+        int cx = (int)(SCR / 2 + (i - (N_ACTS - 1) / 2.0f) * 124);
+        lv_obj_t *b = pnl.btn[i] = lv_obj_create(r);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, BTN_D, BTN_D);
+        lv_obj_set_pos(b, cx - BTN_D / 2, PANEL_Y - BTN_D / 2);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(acts[i].disc), 0);
+        lv_obj_set_style_bg_color(b, lv_color_lighten(lv_color_hex(acts[i].disc), 60), LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(b, 2, 0);
+        lv_obj_set_style_border_color(b, lv_color_lighten(lv_color_hex(acts[i].disc), 50), 0);
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(b, panel_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        if (!pnl.icons[i] && (pnl.icons[i] = lv_draw_buf_create(BTN_ICON, BTN_ICON, LV_COLOR_FORMAT_ARGB8888, 0)))
+            acts[i].icon((uint32_t *)pnl.icons[i]->data, BTN_ICON, BTN_ICON);
+        lv_obj_t *img = lv_image_create(b);
+        lv_image_set_src(img, pnl.icons[i]);
+        lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_center(img);
+        lv_obj_t *cap = th_text(r, th->small, th->dim, acts[i].name);
+        lv_obj_align(cap, LV_ALIGN_TOP_MID, cx - SCR / 2, PANEL_Y + BTN_D / 2 + 6);
+        lv_obj_t *rise[2] = {b, cap}; /* they come up from below */
+        for (int k = 0; k < 2; k++) {
+            lv_anim_t a;
+            lv_anim_init(&a);
+            lv_anim_set_var(&a, rise[k]);
+            lv_anim_set_exec_cb(&a, slide);
+            lv_anim_set_values(&a, 70, 0);
+            lv_anim_set_duration(&a, 240);
+            lv_anim_set_delay(&a, (uint32_t)(i * 40));
+            lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+            lv_anim_start(&a);
+            slide(rise[k], 70);
+        }
+    }
+    pnl.idle = 0;
+    s.squash.v -= 2.5f; /* a little hop */
+    voice_say(VOICE_TICK);
+}
+
+static void panel_tick(float dt)
+{
+    if (!pnl.root) return;
+    if ((pnl.idle += dt) > PANEL_IDLE_S || s.dark || lv_obj_get_screen(s.canvas) != lv_screen_active()) { pip_panel_close(); return; }
+    s.glance_x = SCR / 2, s.glance_y = PANEL_Y, s.glance_left = 0.3f; /* he looks at what he is offered */
+}
+
+/* ---------- the meal: a cookie flies in under his eyes and he munches it, bite by bite, crumbs flying ---------- */
+#define COOKIE 110         /* px */
+#define MEAL_Y 350         /* where he eats it */
+#define MEAL_ARRIVE 0.6f   /* s to fly in */
+#define BITE_EVERY 0.48f
+#define MEAL_BITES 4       /* three bites out of it, the fourth takes what is left */
+#define N_CRUMBS 18
+/* the bites in cookie units (100 across, centred), from the top: the right, the left, the middle; three circles each
+   make the teeth marks */
+static const float BITES[3][3][3] = {
+    {{22, -34, 18}, {37, -16, 14}, {7, -41, 14}},
+    {{-22, -34, 18}, {-37, -16, 14}, {-7, -41, 14}},
+    {{0, -29, 22}, {-11.5f, -28, 14}, {11.5f, -28, 14}},
+};
+static const uint32_t CRUMB_INK[] = {0xC4843F, 0xE7B36A, 0x9A5A26, 0xF4D08F, 0x4A2A17};
+
+static struct {
+    bool on;
+    int result; /* what the pet made of it: content, nauseous (stuffed) or disgusted (refuses) */
+    int bites;
+    float t, x0, y0, x, y, vx, vy, kick;
+    lv_obj_t *img;
+    lv_draw_buf_t *buf;
+    part_t crumbs[N_CRUMBS];
+} ml;
+
+static void meal_draw(void)
+{
+    float b[9][3], k = COOKIE / 100.0f;
+    int n = 0;
+    for (int i = 0; i < ml.bites && i < 3; i++)
+        for (int j = 0; j < 3; j++, n++)
+            b[n][0] = COOKIE / 2 + BITES[i][j][0] * k, b[n][1] = COOKIE / 2 + BITES[i][j][1] * k, b[n][2] = BITES[i][j][2] * k;
+    doodle_cookie((uint32_t *)ml.buf->data, COOKIE, COOKIE, b, n);
+    lv_obj_invalidate(ml.img);
+}
+
+static void crumbs(int n, float x, float y)
+{
+    for (int i = 0; i < n; i++) {
+        part_t *p = free_part(ml.crumbs, N_CRUMBS);
+        if (!p) return;
+        int size = (int)lv_rand(4, 9);
+        lv_obj_set_size(p->o, size, size - (int)lv_rand(0, 2));
+        lv_obj_set_style_bg_color(p->o, lv_color_hex(CRUMB_INK[lv_rand(0, 4)]), 0);
+        launch(p, x + frand(-12, 12), y + frand(-6, 6), frand(-170, 170), frand(-260, -80), frand(0.7f, 1.2f));
+    }
+}
+
+static void meal_start(float x, float y)
+{
+    lv_obj_t *parent = lv_obj_get_parent(s.canvas);
+    if (!ml.img) {
+        ml.buf = lv_draw_buf_create(COOKIE, COOKIE, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(ml.buf);
+        ml.img = lv_image_create(parent);
+        lv_image_set_src(ml.img, ml.buf);
+        lv_obj_remove_flag(ml.img, LV_OBJ_FLAG_CLICKABLE);
+        for (int i = 0; i < N_CRUMBS; i++) {
+            lv_obj_t *o = ml.crumbs[i].o = lv_obj_create(parent);
+            lv_obj_remove_style_all(o);
+            lv_obj_set_style_radius(o, 2, 0);
+            lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    pip_panel_close();
+    lv_obj_move_foreground(ml.img);
+    ml.on = true, ml.t = 0, ml.bites = 0, ml.kick = 0, ml.x0 = ml.x = x, ml.y0 = ml.y = y;
+    meal_draw();
+    lv_obj_set_pos(ml.img, (int32_t)x - COOKIE / 2, (int32_t)y - COOKIE / 2);
+    lv_obj_remove_flag(ml.img, LV_OBJ_FLAG_HIDDEN);
+    light_up();
+    ml.result = pet_event(&s.pet, PET_FEED);
+    if (ml.result == PIP_DISGUSTED) react(PIP_DISGUSTED, 2.5f, "enough"); /* fed again while stuffed: he turns away */
+    else react(PIP_AMAZED, MEAL_ARRIVE + 0.3f, "food");                   /* "oh!?" eyes wide at what is coming */
+}
+
+static void bite(void)
+{
+    float k = COOKIE / 100.0f;
+    if (++ml.bites < MEAL_BITES) {
+        meal_draw();
+        const float *b = BITES[ml.bites - 1][0];
+        crumbs(5, ml.x + b[0] * k, ml.y + b[1] * k);
+    } else { /* the last of it, in one go */
+        lv_obj_add_flag(ml.img, LV_OBJ_FLAG_HIDDEN);
+        crumbs(10, ml.x, ml.y - 10);
+    }
+    react(PIP_CONTENT, 1.5f, "yum"); /* happy squinting eyes while he chews */
+    say(VOICE_NOM);
+    blink();
+    s.squash.v += 5.5f;     /* chomp: the eyes squash and spring back */
+    s.head_pitch.v += 1.6f; /* and he dips into it */
+    ml.kick = 1;
+}
+
+static void meal_tick(float dt)
+{
+    for (int i = 0; i < N_CRUMBS; i++) /* crumbs fall */
+        if (ml.crumbs[i].life > 0) ml.crumbs[i].vy += 900 * dt;
+    animate(ml.crumbs, N_CRUMBS, dt);
+    if (!ml.on) return;
+    float t = ml.t += dt;
+    if (t < MEAL_ARRIVE) { /* in on an arc, overshooting a little */
+        float u = t / MEAL_ARRIVE, c1 = 1.7f, e = 1 + (c1 + 1) * powf(u - 1, 3) + c1 * powf(u - 1, 2);
+        ml.x = ml.x0 + (SCR / 2 - ml.x0) * e;
+        ml.y = ml.y0 + (MEAL_Y - ml.y0) * e - sinf(u * 3.14159f) * 40;
+    } else if (ml.result == PIP_DISGUSTED) { /* refused: it slides off and drops */
+        if (ml.vy == 0) ml.vx = frand(-60, 60), ml.vy = -120;
+        ml.vy += 900 * dt, ml.x += ml.vx * dt, ml.y += ml.vy * dt;
+        if (ml.y > SCR + COOKIE) lv_obj_add_flag(ml.img, LV_OBJ_FLAG_HIDDEN), ml.on = false, ml.vy = 0;
+    } else {
+        int due = (int)((t - MEAL_ARRIVE - 0.15f) / BITE_EVERY) + 1;
+        while (t > MEAL_ARRIVE + 0.15f && ml.bites < due && ml.bites < MEAL_BITES) bite();
+        ml.kick = fmaxf(0, ml.kick - dt * 4);
+        ml.x = SCR / 2 + sinf(t * 22) * 3 * ml.kick; /* it shakes as he bites */
+        ml.y = MEAL_Y + sinf(ml.kick * 3.14159f) * 8;
+        if (ml.bites >= MEAL_BITES && t > MEAL_ARRIVE + 0.15f + (MEAL_BITES - 1) * BITE_EVERY + 0.6f) { /* swallowed */
+            ml.on = false;
+            if (ml.result == PIP_NAUSEOUS) react(PIP_NAUSEOUS, 3.0f, "too full"); /* and a burp */
+            else react(PIP_CONTENT, 2.5f, "yum"), say(VOICE_HAPPY), s.squash.v -= 3;
+        }
+    }
+    if (ml.result != PIP_DISGUSTED && ml.on) s.glance_x = ml.x, s.glance_y = ml.y - 20, s.glance_left = 0.25f; /* eyes on the food */
+    lv_obj_set_pos(ml.img, (int32_t)ml.x - COOKIE / 2, (int32_t)ml.y - COOKIE / 2);
+}
+
 static void step(float dt, const mood_def_t *m, bool dizzy)
 {
     float slow = m->slow;
@@ -587,6 +825,9 @@ static void power(float dt)
 static void update(float dt)
 {
     power(dt);
+    panel_tick(dt);
+    meal_tick(dt);
+    spring(&s.lift, pnl.root || ml.on ? LIFT : 0, 60, 0.8f, dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
     s.shakes = fmaxf(0, s.shakes - dt / 20); /* three shakes within about a minute */
@@ -714,7 +955,7 @@ static void update(float dt)
     }
     s.t += dt;
 
-    float cx = SCR / 2, cy = SCR / 2 + sinf(s.t * (awake ? 1.6f : 0.9f)) * (awake ? 2.5f : 5.0f);
+    float cx = SCR / 2, cy = SCR / 2 - s.lift.x + sinf(s.t * (awake ? 1.6f : 0.9f)) * (awake ? 2.5f : 5.0f);
     float swing = sinf(s.t * 13); /* yes / no: the head swings about twice a second, the pupils stay on you */
     float hy = s.head_yaw.x + s.wag.x * swing, hp = s.head_pitch.x + s.nod.x * swing, hr = s.head_roll.x;
     float open = fmaxf(s.open.x, 0) * (1 - shut), sq = s.squash.x;
@@ -992,7 +1233,7 @@ static void tick_cb(lv_timer_t *t)
     frame_took((float)lv_tick_elaps(s.last_tick));
 }
 
-/* tap = poke, press and stroke = pet, press and hold = Pip looks at the finger */
+/* tap = poke, press and stroke = pet, press and hold = Pip looks at the finger; held still a moment: the action panel */
 static void touch_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -1004,7 +1245,9 @@ static void touch_cb(lv_event_t *e)
         s.fy = p.y;
         s.path += d;
         if (d > 1.5f) s.pet_recent = 0.3f;
-        if (lv_tick_elaps(s.press_tick) > 450 && s.path > 80) s.petting = true; /* quicker is a swipe */
+        if (lv_tick_elaps(s.press_tick) > 450 && s.path > 80 && !ml.on) s.petting = true; /* quicker is a swipe */
+        if (code == LV_EVENT_PRESSING && !ml.on && !s.petting && hypotf(s.fx - s.sx, s.fy - s.sy) < 20 && lv_tick_elaps(s.press_tick) >= HOLD_MS)
+            panel_open(); /* held still: the actions */
     }
     if (code == LV_EVENT_PRESSED) {
         pip_seen();
@@ -1021,13 +1264,14 @@ static void touch_cb(lv_event_t *e)
         /* a quick one-way flick is a swipe to the apps; slow back-and-forth strokes stay petting */
         bool swipe = ms < 450 && fabsf(dx) > 110 && fabsf(dy) < fabsf(dx) * 0.6f && s.path < fabsf(dx) * 1.4f;
         if (code == LV_EVENT_RELEASED && swipe && s.on_swipe) s.on_swipe(dx < 0 ? -1 : 1);
-        else if (code == LV_EVENT_RELEASED && ms < TAP_MS && s.path < 25) poke();
+        else if (code == LV_EVENT_RELEASED && ms < TAP_MS && s.path < 25 && !ml.on) poke();
     }
 }
 
 void pip_create(lv_obj_t *parent)
 {
     lv_obj_set_style_bg_color(parent, lv_color_black(), 0);
+    lv_obj_remove_flag(parent, LV_OBJ_FLAG_SCROLLABLE); /* food and crumbs fly past the rim: no scrollbar for them */
 
     /* the face is drawn in the screen's own byte order (the board's panel takes RGB565 swapped): LVGL then copies it
        to the frame as it is, without a pass swapping every pixel */

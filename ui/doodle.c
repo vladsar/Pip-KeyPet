@@ -50,6 +50,56 @@ void doodle_rain_cloud(uint32_t *px, int w, int h)
         }
 }
 
+/* ---------- the cookie: Pip's food ---------- */
+
+static float hash01(int x, int y) /* a fixed speckle pattern, no state */
+{
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (h ^ (h >> 16)) / 4294967296.0f;
+}
+
+static uint32_t mix(uint32_t a, uint32_t b, float t) /* RGB */
+{
+    t = clamp01(t);
+    uint32_t o = 0;
+    for (int sh = 0; sh < 24; sh += 8) o |= (uint32_t)(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t + 0.5f) << sh;
+    return o;
+}
+
+void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bites)
+{
+    /* chips in a 100-unit cookie centred on 0 */
+    static const float chips[][3] = {{-18, -20, 7}, {16, -24, 6}, {-26, 10, 7.5f}, {4, 2, 7}, {24, 14, 6.5f}, {-6, 28, 6}, {30, -6, 5}};
+    float k = fminf(w, h) / 100.0f, cx = w / 2.0f, cy = h / 2.0f, R = 47 * k;
+    memset(px, 0, (size_t)w * h * 4);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float fx = x + 0.5f, fy = y + 0.5f, dx = fx - cx, dy = fy - cy, r = hypotf(dx, dy);
+            float lumpy = R + k * (1.3f * sinf(atan2f(dy, dx) * 7) + 0.8f * sinf(atan2f(dy, dx) * 11 + 1)); /* hand-made edge */
+            float d = r - lumpy, bite = 1e9f;
+            for (int i = 0; i < n_bites; i++) bite = fminf(bite, circle(fx, fy, bites[i][0], bites[i][1], bites[i][2]));
+            d = fmaxf(d, -bite); /* bitten away */
+            float a = clamp01(0.5f - d);
+            if (a <= 0) continue;
+            float ux = dx / k, uy = dy / k; /* in cookie units */
+            uint32_t c = mix(0xE7B36A, 0xC4843F, r / R);             /* golden middle, browner out */
+            c = mix(c, 0x9A5A26, clamp01((r - (lumpy - 6 * k)) / (5 * k))); /* the baked rim */
+            float sp = hash01(x / 2, y / 2);
+            if (sp > 0.86f) c = mix(c, 0x9A5A26, 0.35f); /* baked speckles */
+            else if (sp < 0.06f) c = mix(c, 0xF6D69A, 0.4f);
+            for (int i = 0; i < 7; i++) {
+                float cd = hypotf(ux - chips[i][0], (uy - chips[i][1]) * 1.15f) - chips[i][2];
+                if (cd < 1) {
+                    uint32_t chip = hypotf(ux - chips[i][0] + 2, uy - chips[i][1] + 2) < chips[i][2] * 0.35f ? 0x7A4A2C : 0x4A2A17; /* a glint */
+                    c = mix(c, chip, clamp01(1 - cd));
+                }
+            }
+            if (bite < 3.5f * k) c = mix(c, 0xF4D08F, clamp01(1 - bite / (3.5f * k)) * 0.9f); /* the crumb inside, where a bite is */
+            over(&px[y * w + x], 0xFF000000u | c, a);
+        }
+}
+
 /* ---------- app icons ---------- */
 
 static float box(float x, float y, float hw, float hh, float r) /* rounded box SDF */

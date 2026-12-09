@@ -3,6 +3,9 @@
 #include <stdint.h>
 
 void doodle_rain_cloud(uint32_t *px, int w, int h); /* dark rain cloud, about 170x80 */
+/* a chocolate-chip cookie filling w x h (ARGB, cleared first); bites: circles {x, y, r} in its pixels, taken out of it,
+   their edges showing the lighter crumb inside */
+void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bites);
 
 /* App icons, about 150x150: a glass disc with a white symbol, a thin line drawing, or a mosaic of cells */
 enum { ICON_STYLE_GLASS, ICON_STYLE_OUTLINE, ICON_STYLE_BLOCKS };

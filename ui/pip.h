@@ -25,7 +25,9 @@ void pip_create(lv_obj_t *parent);
 void pip_set_mood(int mood);                      /* pin a mood by hand (turns the automatic one off) */
 void pip_auto(bool on);                           /* mood follows the pet's needs and day */
 void pip_time(int64_t unix_s, int tz_min);        /* wall clock, call often; the pet catches up any gap */
-void pip_action(int act);                         /* PIP_ACT_*: feed, play */
+void pip_action(int act);                         /* PIP_ACT_*: feed (he eats a cookie, bite by bite), play */
+bool pip_panel_close(void);                       /* the action panel (hold the face still): close it; true if it was open */
+bool pip_panel_shown(void);
 /* The pet state to persist, and restoring it (false if it is from another version). */
 const void *pip_pet_state(size_t *size);
 bool pip_pet_restore(const void *data, size_t size);
