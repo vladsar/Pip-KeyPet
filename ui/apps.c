@@ -11,6 +11,7 @@
 #include "voice.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -21,7 +22,11 @@ static lv_obj_t *dot(lv_obj_t *parent, int x, int y, int size, uint32_t color)
     return th_box(parent, x - size / 2, y - size / 2, size, size, LV_RADIUS_CIRCLE, color);
 }
 
-static void recolor(lv_obj_t *o, uint32_t color) { lv_obj_set_style_bg_color(o, lv_color_hex(color), 0); }
+static void recolor(lv_obj_t *o, uint32_t color) /* only when it changes: a set style redraws the object */
+{
+    lv_color_t c = lv_color_hex(color);
+    if (!lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) lv_obj_set_style_bg_color(o, c, 0);
+}
 
 static struct tm local_now(void)
 {
@@ -34,9 +39,19 @@ static struct tm local_now(void)
 static const char *const WD[] = {"вс", "пн", "вт", "ср", "чт", "пт", "сб"};
 static const char *const MON[] = {"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"};
 
-/* ================= clock: one face per theme ================= */
+/* ================= clock: the theme's own face, or one the owner picked ================= */
+/* Hold the face (still, ~0.6 s): the faces turn into cards, swipe left/right through them, tap the middle one or the
+   top button to keep it, the bottom button leaves it as it was. The cards are snapshots of the real faces, shrunk once
+   when the picker opens: dragging them only moves images, cheap on the board. */
 
-#define MCOLS 25 /* HH:MM = 5+1+5+1+1+1+5+1+5 */
+#if !LV_USE_SNAPSHOT
+#error "the clock's face picker needs LV_USE_SNAPSHOT: sim/lv_conf.h, CONFIG_LV_USE_SNAPSHOT=y in firmware/sdkconfig.defaults (then delete firmware/sdkconfig)"
+#endif
+
+#define MCOLS 25         /* HH:MM = 5+1+5+1+1+1+5+1+5 */
+#define HOLD_MS 600      /* a still finger this long opens the picker */
+#define CARD 316         /* a face shrunk to a card in the picker */
+#define CARD_STEP 336.0f /* px between the cards' centres: the neighbours peek in at the rim */
 
 /* a word for how he is, for the clock and the care screen */
 static const char *pip_word(const pip_info_t *in)
@@ -49,13 +64,35 @@ static const char *pip_word(const pip_info_t *in)
     return in->day_mood > 0.3f ? "доволен" : in->day_mood < -0.3f ? "не в духе" : "спокоен";
 }
 
+static int face_choice = -1; /* CLOCK_*, -1 = the theme's own; main.c keeps it in NVS */
+int clock_face_get(void) { return face_choice; }
+void clock_face_set(int face) { face_choice = face >= 0 && face < CLOCK_COUNT ? face : -1; }
+static bool face_fits(int f) { return f >= 0 && f < CLOCK_COUNT && (f != CLOCK_BLOCKS || TH_TERMINAL); } /* cells: the terminal's only */
+static int face_shown(void) { return face_fits(face_choice) ? face_choice : th->clock; }
+static const char *const FACE_NAME[CLOCK_COUNT] = {
+    [CLOCK_DOTS] = "Точки", [CLOCK_DIAL] = "Стрелки", [CLOCK_BIG] = "Кольца", [CLOCK_BLOCKS] = "Терминал", [CLOCK_WORDS] = "Словами"};
+static const int FACE_ORDER[] = {CLOCK_DIAL, CLOCK_WORDS, CLOCK_DOTS, CLOCK_BIG, CLOCK_BLOCKS}; /* after the theme's own */
+
 static struct {
+    int face, minute; /* the face built last; the minute the word face shows (-1: none yet) */
+    lv_obj_t *box;  /* the live face */
     lv_obj_t *cells[MCOLS * 7], *ring[60], *date, *info, *window, *hands[3], *arcs[3], *comp[2];
     lv_obj_t *grid, *rows[3]; /* the terminal face: one object for all the cells, three data rows */
+    lv_obj_t *words, *hour, *part, *mins[4]; /* the word face */
     th_cell_t tc[MCOLS * 7 + 60];
     int nd;
     lv_point_precise_t pts[3][2], ticks[60][2];
     lv_timer_t *timer;
+    /* the picker */
+    lv_obj_t *touch, *picker, *imgs[CLOCK_COUNT], *name, *pages[CLOCK_COUNT];
+    lv_draw_buf_t *cards[CLOCK_COUNT];
+    bool made[CLOCK_COUNT]; /* tried to make it (a card can fail to allocate: then it stays blank) */
+    lv_timer_t *maker;      /* makes the other cards one at a time once the picker shows */
+    int list[CLOCK_COUNT], n, was, mid; /* the faces offered (the theme's own first), the one before, the middle card */
+    bool picking, held, still;          /* held: this press opened the picker, its release is not a tap */
+    float pos, from, vx, anim_from, anim_to;
+    lv_point_t press, last;
+    uint32_t press_tick, last_tick;
 } ck;
 
 static void matrix_set(int hh, int mm)
@@ -70,19 +107,38 @@ static void matrix_set(int hh, int mm)
         }
 }
 
-static void clock_tick(lv_timer_t *t)
+/* the time in words, as people say it: "четверть первого", "без пяти час"; the minutes past the five are dots */
+static const char *const HOUR_NOM[12] = {"двенадцать", "час", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать"};
+static const char *const HOUR_GEN[12] = {"двенадцатого", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого"};
+static const char *const PAST[12] = {"ровно", "пять минут", "десять минут", "четверть", "двадцать минут", "двадцать пять\nминут", "половина",
+                                     "без двадцати\nпяти", "без двадцати", "без четверти", "без десяти", "без пяти"};
+
+static void words_set(const struct tm *tm)
 {
-    (void)t;
+    int m5 = tm->tm_min / 5, h = tm->tm_hour, at = (m5 ? h + 1 : h) % 12; /* past the hour: of the next one, or to it */
+    bool noon = !m5 && (h == 0 || h == 12);
+    lv_label_set_text(ck.words, th_label(PAST[m5]));
+    lv_label_set_text(ck.hour, th_label(noon ? (h ? "полдень" : "полночь") : m5 && m5 <= 6 ? HOUR_GEN[at] : HOUR_NOM[at]));
+    lv_label_set_text(ck.part, th_label(noon ? "" : h < 5 ? "ночи" : h < 12 ? "утра" : h < 17 ? "дня" : "вечера"));
+    lv_obj_set_flag(ck.part, LV_OBJ_FLAG_HIDDEN, noon);
+    char d[32];
+    snprintf(d, sizeof d, "%s %d %s", WD[tm->tm_wday], tm->tm_mday, MON[tm->tm_mon]);
+    lv_label_set_text(ck.date, th_label(d));
+    for (int i = 0; i < 4; i++) recolor(ck.mins[i], i < tm->tm_min % 5 ? th->accent : th->faint);
+}
+
+static void face_update(void)
+{
     struct tm tm = local_now();
     pip_info_t in;
     pip_get_info(&in);
-    if (th->clock == CLOCK_DOTS) matrix_set(tm.tm_hour, tm.tm_min);
-    if (th->clock == CLOCK_DOTS) {
+    if (ck.face == CLOCK_DOTS) {
+        matrix_set(tm.tm_hour, tm.tm_min);
         for (int i = 0; i < 60; i++) recolor(ck.ring[i], i == tm.tm_sec ? th->accent : i < tm.tm_sec ? th->dim : th->faint);
         char d[32];
         snprintf(d, sizeof d, "%s %d %s", WD[tm.tm_wday], tm.tm_mday, MON[tm.tm_mon]);
         lv_label_set_text(ck.date, th_label(d));
-    } else if (th->clock == CLOCK_BLOCKS) {
+    } else if (ck.face == CLOCK_BLOCKS) {
         char t[48];
         snprintf(t, sizeof t, "%02d:%02d", tm.tm_hour, tm.tm_min);
         th_blocks_show(ck.grid, ck.tc, t, th->text);
@@ -93,7 +149,7 @@ static void clock_tick(lv_timer_t *t)
         th_leader(ck.rows[0], "шаги", t, 202);
         th_leader(ck.rows[1], "заряд", shell_battery_text(), 202);
         th_leader(ck.rows[2], "пип", th_label(pip_word(&in)), 202);
-    } else if (th->clock == CLOCK_DIAL) {
+    } else if (ck.face == CLOCK_DIAL) {
         float ang[3] = {(tm.tm_hour % 12 + tm.tm_min / 60.0f) * 30, (tm.tm_min + tm.tm_sec / 60.0f) * 6, tm.tm_sec * 6.0f};
         const float len[3] = {112, 168, 186}, tail[3] = {16, 20, 36};
         for (int i = 0; i < 3; i++) {
@@ -103,16 +159,24 @@ static void clock_tick(lv_timer_t *t)
             lv_line_set_points(ck.hands[i], ck.pts[i], 2);
         }
         lv_label_set_text_fmt(ck.window, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+    } else if (ck.face == CLOCK_WORDS) {
+        if (tm.tm_min != ck.minute) ck.minute = tm.tm_min, words_set(&tm); /* words change once a minute: redraw only then */
     } else { /* CLOCK_BIG */
         lv_label_set_text_fmt(ck.info, "%02d:%02d", tm.tm_hour, tm.tm_min);
         char d[24];
         snprintf(d, sizeof d, "%s %d", WD[tm.tm_wday], tm.tm_mday);
-        lv_label_set_text(ck.date, d);
+        lv_label_set_text(ck.date, th_label(d));
         float v[3] = {in.food, in.fun, in.love};
         for (int i = 0; i < 3; i++) lv_arc_set_value(ck.arcs[i], (int32_t)(v[i] * 100));
         lv_label_set_text_fmt(ck.comp[0], "%d", in.steps);
         lv_label_set_text_fmt(ck.comp[1], "%d%%", (int)(in.energy * 100));
     }
+}
+
+static void clock_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!ck.picking) face_update(); /* while picking the face's objects are gone: the cards are pictures */
 }
 
 static void matrix_make(lv_obj_t *scr, int y0, bool round)
@@ -141,9 +205,21 @@ static lv_obj_t *ring_arc(lv_obj_t *scr, int size, int width, uint32_t color, in
     return a;
 }
 
-static void clock_open(lv_obj_t *scr)
+static lv_obj_t *plain(lv_obj_t *parent, int w, int h) /* an empty box: a holder or a layout row */
 {
-    if (th->clock == CLOCK_DOTS) {
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, h);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    return o;
+}
+
+/* builds face f into scr (the app's screen, a holder over it, or an off-screen one for a card) and shows the time */
+static void face_build(lv_obj_t *scr, int f)
+{
+    ck.face = f, ck.minute = -1;
+    if (f == CLOCK_DOTS) {
         for (int i = 0; i < 60; i++) {
             float a = i * 6 * 3.14159f / 180;
             ck.ring[i] = dot(scr, (int)(SCR / 2 + sinf(a) * 212), (int)(SCR / 2 - cosf(a) * 212), i % 5 ? 6 : 10, th->faint);
@@ -151,7 +227,7 @@ static void clock_open(lv_obj_t *scr)
         matrix_make(scr, 168, true);
         ck.date = th_text(scr, th->small, th->dim, "");
         lv_obj_align(ck.date, LV_ALIGN_CENTER, 0, 92);
-    } else if (th->clock == CLOCK_BLOCKS) {
+    } else if (f == CLOCK_BLOCKS) {
         th_header(scr, "пип-01 // время", 52);
         ck.date = th_text_at(scr, th->tiny, th->dim, "", -1, 125);
         ck.nd = th_blocks(ck.tc, 97, 163, "00:00", 11, 9);
@@ -159,7 +235,7 @@ static void clock_open(lv_obj_t *scr)
         ck.grid = th_cells(scr, ck.tc, ck.nd + 60);
         for (int i = 0; i < 3; i++) ck.rows[i] = th_text_at(scr, th->tiny, th->text, "", 132, 263 + i * 26);
         th_footer(scr, TH_DOWN " назад", 363);
-    } else if (th->clock == CLOCK_DIAL) {
+    } else if (f == CLOCK_DIAL) {
         for (int i = 0; i < 60; i++) {
             float a = i * 6 * 3.14159f / 180, r0 = i % 5 ? 202 : 186;
             ck.ticks[i][0] = (lv_point_precise_t){SCR / 2 + sinf(a) * r0, SCR / 2 - cosf(a) * r0};
@@ -191,8 +267,24 @@ static void clock_open(lv_obj_t *scr)
             lv_obj_set_style_line_color(ck.hands[i], lv_color_hex(color[i]), 0);
         }
         dot(scr, SCR / 2, SCR / 2, 18, th->accent);
-    } else { /* CLOCK_BIG: date in red, the time, rings for food/fun/love, two little complications */
-        ck.date = th_text(scr, th->body, 0xFF4245, "");
+    } else if (f == CLOCK_WORDS) { /* a column: the date, the words, the hour in the accent, the part of the day, minute dots */
+        lv_obj_t *col = plain(scr, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_align(col, LV_ALIGN_CENTER, 0, 4);
+        const lv_font_t *big = th->title ? th->title : th->body;
+        ck.date = th_text(col, th->small, th->dim, "");
+        lv_obj_set_style_margin_bottom(ck.date, 22, 0);
+        ck.words = th_text(col, big, th->text, "");
+        ck.hour = th_text(col, big, th->accent, "");
+        lv_obj_set_style_text_line_space(ck.words, -4, 0);
+        ck.part = th_text(col, th->small, th->dim, "");
+        lv_obj_set_style_margin_top(ck.part, 6, 0);
+        lv_obj_t *row = plain(col, 4 * 12 + 3 * 12, 12);
+        lv_obj_set_style_margin_top(row, 22, 0);
+        for (int i = 0; i < 4; i++) ck.mins[i] = th_box(row, i * 24, 0, 12, 12, th->radius ? LV_RADIUS_CIRCLE : 0, th->faint);
+    } else { /* CLOCK_BIG: date in red (the accent in the other themes), the time, rings for food/fun/love, two complications */
+        ck.date = th_text(scr, th->body, th == &themes[TH_APPLE] ? 0xFF4245 : th->accent, "");
         lv_obj_align(ck.date, LV_ALIGN_TOP_MID, 0, 62);
         ck.info = th_text(scr, th->digits, th->text, "");
         lv_obj_align(ck.info, LV_ALIGN_TOP_MID, 0, 100);
@@ -205,11 +297,250 @@ static void clock_open(lv_obj_t *scr)
             lv_obj_center(ck.comp[i]);
         }
     }
-    clock_tick(NULL);
+    face_update();
+}
+
+/* ---------- the picker ---------- */
+
+/* Area-averaging weights for shrinking n_in pixels to n_out (factor 0.5..1): each output pixel takes at most three
+   source ones, weights in 1/255 (as the menu's rows in shell.c) */
+static void card_weights(int n_out, int n_in, int16_t idx[][3], uint8_t wt[][3])
+{
+    float f = (float)n_out / n_in;
+    for (int o = 0; o < n_out; o++) {
+        float a = o / f, b = (o + 1) / f;
+        int t = 0;
+        for (int s = (int)a; s < (int)ceilf(b) && s < n_in && t < 3; s++, t++) {
+            float cover = fminf(b, s + 1) - fmaxf(a, s);
+            idx[o][t] = (int16_t)s, wt[o][t] = (uint8_t)lroundf(cover * f * 255);
+        }
+        for (; t < 3; t++) idx[o][t] = 0, wt[o][t] = 0;
+    }
+}
+
+/* the face's snapshot (RGB565, SCR x SCR) shrunk to a round card (RGB565A8: the colours, then an alpha plane at half the
+   stride) with a thin rim in faint ink. Green keeps 5 bits like red and blue: dark greys in RGB565 tint green otherwise */
+static void card_shrink(const lv_draw_buf_t *src, lv_draw_buf_t *dst)
+{
+    static int16_t idx[CARD][3];
+    static uint8_t wt[CARD][3];
+    card_weights(CARD, SCR, idx, wt);
+    const float c = CARD / 2.0f, r = c - 0.5f, k = 255.0f / 65025;
+    const float in2 = (r - 4) * (r - 4), out2 = (r + 1) * (r + 1); /* inside: plain; outside: clear; the edge between */
+    uint32_t rim = th->faint;
+    for (int y = 0; y < CARD; y++) {
+        uint16_t *o = (uint16_t *)(dst->data + y * dst->header.stride);
+        uint8_t *oa = dst->data + dst->header.stride * CARD + y * (dst->header.stride / 2);
+        for (int x = 0; x < CARD; x++) {
+            float dx = x + 0.5f - c, dy = y + 0.5f - c, d2 = dx * dx + dy * dy;
+            if (d2 >= out2) { o[x] = 0, oa[x] = 0; continue; }
+            uint32_t sr = 0, sg = 0, sb = 0;
+            for (int j = 0; j < 3; j++) {
+                const uint16_t *row = (const uint16_t *)(src->data + idx[y][j] * src->header.stride);
+                for (int i = 0; i < 3; i++) {
+                    uint32_t w = (uint32_t)wt[y][j] * wt[x][i], p = row[idx[x][i]];
+                    sr += w * (p >> 11 & 31), sg += w * (p >> 5 & 63), sb += w * (p & 31);
+                }
+            }
+            float R = fminf(255, sr * k / 31), G = fminf(255, sg * k / 63), B = fminf(255, sb * k / 31); /* 5/6/5 bits to 8 */
+            float a = 1;
+            if (d2 > in2) { /* the rim: two pixels of faint ink, antialiased into the outside */
+                float d = sqrtf(d2), m = fminf(1, fmaxf(0, d - (r - 3)));
+                R += ((rim >> 16 & 255) - R) * m, G += ((rim >> 8 & 255) - G) * m, B += ((rim & 255) - B) * m;
+                a = fminf(1, fmaxf(0, r - d + 0.5f));
+            }
+            o[x] = (uint16_t)(lroundf(R * 31 / 255) << 11 | lroundf(G * 31 / 255) << 6 | lroundf(B * 31 / 255));
+            oa[x] = (uint8_t)lroundf(a * 255);
+        }
+    }
+}
+
+static lv_draw_buf_t *card_make(int f)
+{
+    lv_obj_t *t = lv_obj_create(NULL); /* off screen, dressed like the app's own screen */
+    th_screen(t);
+    lv_obj_remove_flag(t, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(t, th->body, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(th->text), 0);
+    face_build(t, f);
+    lv_obj_update_layout(t);
+    lv_draw_buf_t *shot = lv_snapshot_take(t, LV_COLOR_FORMAT_RGB565), *card = NULL;
+    lv_obj_delete(t);
+    if (shot && shot->header.w == SCR && shot->header.h == SCR && (card = lv_draw_buf_create(CARD, CARD, LV_COLOR_FORMAT_RGB565A8, 0)))
+        card_shrink(shot, card);
+    if (shot) lv_draw_buf_destroy(shot);
+    return card;
+}
+
+static int pick_middle(void) { return (int)fmaxf(0, fminf(ck.n - 1, roundf(ck.pos))); }
+
+static void picker_layout(void)
+{
+    for (int i = 0; i < ck.n; i++) {
+        float d = i - ck.pos;
+        bool far = fabsf(d) > 1.5f;
+        lv_obj_set_flag(ck.imgs[i], LV_OBJ_FLAG_HIDDEN, far);
+        if (!far) lv_obj_set_pos(ck.imgs[i], (int32_t)lroundf(SCR / 2 + d * CARD_STEP - CARD / 2), (SCR - CARD) / 2);
+    }
+    int mid = pick_middle();
+    if (mid == ck.mid) return;
+    if (ck.mid >= 0) voice_say(VOICE_TICK); /* a detent, as the menu wheel */
+    ck.mid = mid;
+    lv_label_set_text(ck.name, th_label(FACE_NAME[ck.list[mid]]));
+    for (int i = 0; i < ck.n; i++) recolor(ck.pages[i], i == mid ? th->text : th->faint);
+}
+
+static void pick_exec(void *var, int32_t v)
+{
+    (void)var;
+    ck.pos = ck.anim_from + (ck.anim_to - ck.anim_from) * v / 1000.0f;
+    picker_layout();
+}
+
+static void pick_snap(float to)
+{
+    ck.anim_from = ck.pos, ck.anim_to = fmaxf(0, fminf(ck.n - 1, to));
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, &ck);
+    lv_anim_set_exec_cb(&a, pick_exec);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, 240);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+static void cards_free(void)
+{
+    lv_anim_delete(&ck, pick_exec);
+    if (ck.maker) lv_timer_delete(ck.maker), ck.maker = NULL;
+    for (int i = 0; i < ck.n; i++)
+        if (ck.cards[i]) {
+            if (ck.imgs[i]) lv_image_set_src(ck.imgs[i], NULL); /* the screen may still slide out with them */
+            lv_draw_buf_destroy(ck.cards[i]);
+            ck.cards[i] = NULL;
+        }
+    memset(ck.made, 0, sizeof ck.made);
+}
+
+static void card_put(int i)
+{
+    ck.made[i] = true;
+    ck.cards[i] = card_make(ck.list[i]);
+    lv_image_set_src(ck.imgs[i], ck.cards[i]);
+}
+
+/* the rest of the cards, nearest first, one per run: the picker is on screen at once and the finger can start */
+static void cards_more(lv_timer_t *t)
+{
+    (void)t;
+    int next = -1;
+    for (int i = 0; i < ck.n; i++)
+        if (!ck.made[i] && (next < 0 || fabsf(i - ck.pos) < fabsf(next - ck.pos))) next = i;
+    if (next < 0) { lv_timer_delete(ck.maker), ck.maker = NULL; return; }
+    card_put(next);
+}
+
+static void picker_open(void)
+{
+    int now = face_shown();
+    ck.n = 0, ck.list[ck.n++] = th->clock;
+    for (int i = 0; i < (int)(sizeof FACE_ORDER / sizeof FACE_ORDER[0]); i++)
+        if (FACE_ORDER[i] != th->clock && face_fits(FACE_ORDER[i])) ck.list[ck.n++] = FACE_ORDER[i];
+    ck.was = 0;
+    for (int i = 0; i < ck.n; i++)
+        if (ck.list[i] == now) ck.was = i;
+    ck.picking = true;
+    lv_obj_clean(ck.box); /* the live face goes: its objects are rebuilt for each card */
+    ck.picker = plain(lv_obj_get_parent(ck.box), SCR, SCR);
+    lv_obj_move_to_index(ck.picker, lv_obj_get_index(ck.box) + 1); /* under the touch catcher */
+    for (int i = 0; i < ck.n; i++) ck.imgs[i] = lv_image_create(ck.picker);
+    card_put(ck.was); /* the one on screen now, at once; the others follow */
+    ck.maker = lv_timer_create(cards_more, 30, NULL);
+    ck.name = th_text(ck.picker, th->body, th->text, "");
+    lv_obj_align(ck.name, LV_ALIGN_TOP_MID, 0, 26);
+    const int gap = 16, x0 = SCR / 2 - (ck.n - 1) * gap / 2;
+    for (int i = 0; i < ck.n; i++) /* round dots; the terminal's cells are square */
+        ck.pages[i] = th_box(ck.picker, x0 + i * gap - 4, SCR / 2 + CARD / 2 + 16, 8, 8, th->radius ? LV_RADIUS_CIRCLE : 0, th->faint);
+    if (TH_TERMINAL) th_footer(ck.picker, TH_UP " ок   " TH_DOWN " отмена", SCR / 2 + CARD / 2 + 32); /* its hints, as everywhere */
+    ck.pos = (float)ck.was, ck.mid = -1;
+    picker_layout();
+    voice_say(VOICE_TICK);
+}
+
+static void picker_close(bool take)
+{
+    int f = ck.list[take ? pick_middle() : ck.was];
+    if (take) face_choice = f == th->clock ? -1 : f; /* the theme's own: follows the theme */
+    cards_free();
+    lv_obj_delete(ck.picker);
+    ck.picker = NULL, ck.picking = false;
+    face_build(ck.box, face_shown());
+}
+
+/* one catcher over the whole face: a still hold opens the picker; in it, drag or flick the cards, tap to keep one */
+static void clock_touch(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    int dx = p.x - ck.press.x, dy = p.y - ck.press.y;
+    if (code == LV_EVENT_PRESSED) {
+        ck.press = p, ck.press_tick = lv_tick_get(), ck.still = true, ck.held = false;
+        if (ck.picking) lv_anim_delete(&ck, pick_exec), ck.from = ck.pos, ck.vx = 0;
+    } else if (code == LV_EVENT_PRESSING) {
+        if (abs(dx) > 14 || abs(dy) > 14) ck.still = false;
+        if (!ck.picking) {
+            if (ck.still && lv_tick_elaps(ck.press_tick) >= HOLD_MS) ck.held = true, picker_open();
+        } else if (!ck.held && abs(dx) > abs(dy)) { /* the cards follow the finger, rubber-banded past the ends */
+            uint32_t el = lv_tick_elaps(ck.last_tick);
+            if (el > 0) ck.vx = 0.6f * ck.vx + 0.4f * (p.x - ck.last.x) / el; /* px per ms */
+            float pos = ck.from - dx / CARD_STEP, hi = ck.n - 1;
+            if (pos < 0) pos = pos / (1 - pos * 2);
+            if (pos > hi) pos = hi + (pos - hi) / (1 + (pos - hi) * 2);
+            ck.pos = pos;
+            picker_layout();
+        }
+    } else if (code == LV_EVENT_RELEASED && ck.picking && !ck.held) {
+        if (ck.still && abs(dx) <= 14 && abs(dy) <= 14) { /* a tap: the middle card is the one, a neighbour comes in */
+            if (abs(p.x - SCR / 2) < CARD / 2) picker_close(true);
+            else pick_snap(roundf(ck.pos) + (p.x > SCR / 2 ? 1 : -1));
+        } else if (abs(dx) > abs(dy)) {
+            if (lv_tick_elaps(ck.last_tick) > 60) ck.vx = 0; /* held still before letting go: no throw */
+            float to = roundf(ck.pos);
+            bool flick = fabsf(ck.vx) > 0.25f || (abs(dx) > 40 && lv_tick_elaps(ck.press_tick) < 300);
+            if (to == roundf(ck.from) && flick) to -= dx > 0 ? 1 : -1; /* a flick moves one */
+            pick_snap(to);
+        } else pick_snap(roundf(ck.pos));
+    }
+    ck.last = p, ck.last_tick = lv_tick_get();
+}
+
+static bool clock_button(int id) /* in the picker: top keeps the middle card, bottom leaves the face as it was */
+{
+    if (!ck.picking) return false;
+    picker_close(id == PIP_BTN_PWR);
+    return true;
+}
+
+static void clock_open(lv_obj_t *scr)
+{
+    ck.picking = ck.held = false, ck.picker = NULL, ck.n = 0, ck.maker = NULL;
+    ck.box = plain(scr, SCR, SCR);
+    face_build(ck.box, face_shown());
+    ck.touch = plain(scr, SCR, SCR);
+    lv_obj_add_flag(ck.touch, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(ck.touch, clock_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(ck.touch, clock_touch, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(ck.touch, clock_touch, LV_EVENT_RELEASED, NULL);
     ck.timer = lv_timer_create(clock_tick, 250, NULL);
 }
 
-static void clock_close(void) { lv_timer_delete(ck.timer); }
+static void clock_close(void) /* leaving while picking keeps the face as it was */
+{
+    lv_timer_delete(ck.timer);
+    if (ck.picking) cards_free(), ck.picking = false;
+}
 
 /* ================= timer: drag the arc to set minutes, it keeps running when you leave ================= */
 
@@ -2273,7 +2604,7 @@ static void dc_open(lv_obj_t *scr)
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
 
 const app_t apps[] = {
-    {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close},
+    {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close, .button = clock_button},
     {.id = "care", .name = "Пип", .icon = ICON_PIP, .color = 0x00DAC3, .open = care_open, .close = care_close},
     {.id = "qr", .name = "Quick QR", .icon = ICON_QR, .color = 0x48484A, .open = qr_open, .close = qr_close, .awake = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
