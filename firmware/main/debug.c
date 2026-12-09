@@ -26,6 +26,7 @@
 #include "phone.h"
 #include "shell.h"
 #include "theme.h"
+#include <sys/time.h>
 #include "shell.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,6 +277,11 @@ static void command(char *line)
     else if (!strcmp(c, "bright") && n > 1) settings_bright((int)a1), settings_save(); /* % */
     else if (!strcmp(c, "privacy") && n > 1) phone_set_privacy((int)a1), settings_save();
     else if (!strcmp(c, "theme") && n > 1) shell_set_theme((int)a1);                   /* kept by main.c theme_keep */
+    else if (!strcmp(c, "time") && n > 1) { /* the panel's clock on connect: UTC seconds, the zone in minutes east of UTC */
+        long long utc = strtoll(arg[1], NULL, 10);              /* not a1: a float loses the seconds */
+        if (utc > 1735689600LL) settimeofday(&(struct timeval){.tv_sec = (time_t)utc}, NULL);
+        if (n > 2 && a2 >= -720 && a2 <= 840) tz_min = (int)a2; /* kept by main.c tz_keep */
+    }
     else if (!strcmp(c, "face") && n > 1) clock_face_set((int)a1); /* the clock's face (CLOCK_*, -1 the theme's own): kept by main.c dial_keep */
     else if (!strcmp(c, "demo")) {
         demo_s = (int)a1, demo_n = 0, demo_k = 0, demo_next = 0;

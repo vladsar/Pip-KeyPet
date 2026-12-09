@@ -36,7 +36,7 @@ static const char *TAG = "keypet";
 int tz_min = 180; /* UTC+3 until the iPhone tells the real zone (ble.c, Current Time Service) */
 #define SAVE_EVERY_S 300
 
-/* Wall clock for the pet. Until the RTC is wired or the phone sets the time, the system clock starts in 1970:
+/* Wall clock for the pet. Until the phone (CTS) or the panel (debug.c "time") sets the time, the clock starts in 1970:
    then Pip simply continues from his last save, without catching up the time he was off. */
 static int64_t clock_base;
 static int64_t pet_clock(void)
@@ -144,6 +144,27 @@ static void theme_keep(void)
     nvs_handle_t h;
     if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
     if (nvs_set_i8(h, "theme", (int8_t)v) == ESP_OK) nvs_commit(h), theme_saved = v;
+    nvs_close(h);
+}
+
+/* the time zone: the iPhone or the panel tells it, kept across restarts (the clock itself is lost when the chip resets:
+   the panel sets it again on connect and right after flashing) */
+static int tz_saved = -100000;
+static void tz_load(void)
+{
+    nvs_handle_t h;
+    int16_t v;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_i16(h, "tz", &v) == ESP_OK && v >= -720 && v <= 840) tz_min = v, tz_saved = v;
+    nvs_close(h);
+}
+
+static void tz_keep(void)
+{
+    if (tz_min == tz_saved) return;
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_i16(h, "tz", (int16_t)tz_min) == ESP_OK) nvs_commit(h), tz_saved = tz_min;
     nvs_close(h);
 }
 
@@ -425,6 +446,7 @@ static void sensors_task(void *arg)
         if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
         theme_keep();
         dial_keep();
+        tz_keep();
         pip_info_t in;
         pip_get_info(&in);
         panel_want = pip_display_level();
@@ -843,6 +865,7 @@ void app_main(void)
     lv_rand_set_seed(esp_random());
     theme_load(); /* before the UI is built in it */
     dial_load();
+    tz_load();
     privacy_load();
     settings_load();
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_START, NULL);
