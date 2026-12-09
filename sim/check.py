@@ -42,7 +42,8 @@ def check(name, cond, info):
 ok = True
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
-imgs = {n: run(e, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
+# held under 0.65 s: longer, a still finger opens the action panel
+imgs = {n: run(e, 0.65, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
 left, right, up = (eyes(imgs[n]) for n in ("left", "right", "up"))
 pl, pr, pu = (pupils(imgs[n]) for n in ("left", "right", "up"))
 ok &= check("looks at the finger", pl[0] < 213 < 253 < pr[0] and pu[1] < 213, (pl, pr, pu))
@@ -102,10 +103,34 @@ ok &= check("meet ends in like or dislike", st["reaction"] in ("likes", "dislike
 # the pet behind the face
 r = subprocess.run([os.path.join(os.path.dirname(sim), "pet_test")], capture_output=True, text=True)
 ok &= check("pet logic over simulated days (pet_test)", r.returncode == 0, r.stderr.strip())
-_, st = run("0.2:T8 0.5:F", 1.0)
-ok &= check("feeding a hungry pet -> yum", st["reaction"] == "yum", st)
-_, st = run("0.3:F", 0.8)
-ok &= check("feeding a full pet -> too full", st["reaction"] == "too" and st["mood"] == "nauseous", st)
+_, st = run("0.2:T8 0.5:F", 4.0)  # the cookie flies in, three bites and the rest, then he is pleased
+ok &= check("feeding a hungry pet -> he eats it all, yum", st["reaction"] == "yum" and st["mood"] == "content", st)
+_, st = run("0.3:F", 4.0)
+ok &= check("feeding a full pet -> eats, then too full", st["reaction"] == "too" and st["mood"] == "nauseous", st)
+# the action panel: hold the face still; a round button feeds him (more buttons will join it)
+_, st = run("0.3:d233,233 1.2:u", 1.5)
+ok &= check("hold the face still -> the action panel", st["panel"] == "1" and st["screen"] == "pip", st)
+_, st = run("0.3:d233,233 0.45:u", 0.9)
+ok &= check("a quick tap is still a poke, no panel", st["panel"] == "0" and st["reaction"] == "poke", st)
+strokes = " ".join(f"{0.3 + i * 0.1:.1f}:m{150 if i % 2 else 310},233" for i in range(1, 9))
+_, st = run("0.3:d150,233 " + strokes + " 1.2:u", 1.4)
+ok &= check("stroking him opens no panel", st["panel"] == "0", st)
+_, st = run("0.3:d233,233 1.2:u 1.5:d233,90 1.55:u", 1.9)
+ok &= check("action panel: a tap outside closes it, no poke", st["panel"] == "0" and st["reaction"] != "poke", st)
+_, st = run("0.3:d233,233 1.2:u 1.5:P", 1.8)
+ok &= check("action panel: a side button closes it, still on Pip", st["panel"] == "0" and st["screen"] == "pip", st)
+_, st = run("0.3:d233,233 1.2:u", 10.0)
+ok &= check("action panel: left alone it goes", st["panel"] == "0", st)
+def cookie_px(name):  # golden-brown pixels where he eats
+    im = Image.open(os.path.join(tmp, name + ".png")).convert("RGB")
+    return sum(1 for y in range(280, 420, 3) for x in range(170, 300, 3)
+               if (lambda r, g, b: r > 150 and 90 < g < 200 and b < 120 and r > g > b)(*im.getpixel((x, y))))
+feed = "0.05:T8 0.3:d233,233 1.2:u 1.5:d233,368 1.55:u"
+_, st = run(feed, 2.4, "meal")
+eating = cookie_px("meal")
+ok &= check("action panel: the cookie button -> he munches the cookie", st["reaction"] == "yum" and st["panel"] == "0" and eating > 60, (st, eating))
+_, st = run(feed, 5.0, "meal_done")
+ok &= check("...and it is gone, he is pleased", cookie_px("meal_done") < 5 and st["reaction"] == "yum", (st, cookie_px("meal_done")))
 _, st = run("0.2:T13", 1.0)
 ok &= check("01:00 -> asleep on its own", st["mood"] == "asleep" and st["asleep"] == "1", st)
 _, st = run("0.2:T13 0.6:d233,233 0.65:u", 1.0)
