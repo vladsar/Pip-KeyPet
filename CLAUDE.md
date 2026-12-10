@@ -135,9 +135,11 @@ tool/multinet_g2p.py; English spellings only caught an English accent) plus hell
 `caption()` is ticked from update(), not meal_tick). Command 2, «руки вверх» / «пиу-пиу» (phonemes `HANDS_UP[]`, plus
 "hands up", "pew pew") → `pip_hands_up()`: both hands up and shaking, PIP_AFRAID, UP_S 3.6 s, the face lifted (pipsim `x`).
 main.c `touch_read`: the BSP's CST9217 driver keeps one contact (CST9217_MAX_TOUCH_POINTS 1), so `touch_raw` reads the
-chip's report itself (0xD000: count at [5], ack 0xAB at [6], up to 5 points, turned as esp_lcd_touch would) and logs the
-count when it is 2+; three contacts, or two far apart, held 0.5 s → `pip_palm()`; until every contact lifts it
-is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
+chip's report itself (0xD000: count at [5], ack 0xAB at [6], up to 5 points, turned as esp_lcd_touch would) and logs
+`touch: N down, chip counts M: status/byte4…` when 2+ are involved. The chip leaves its last report in the register after
+a lift (the count stays, the points lose status 6): decide by the points still down, never by the count alone (a palm
+latch cleared on "count 0" once killed the touch until reboot). Three down, or two >100 px apart, and a hand still down
+0.45 s later → `pip_palm()`; until no point is down it is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
 Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
 short): hello.c loads it only with enough free (HELLO_*_NEED), while Pip is on screen and listening, and frees it
 before any app opens (`shell_on_open(hello_release)`); the data cache is 32 KB for the same internal RAM. Anything that
