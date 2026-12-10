@@ -38,7 +38,9 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
 - Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/png2c.py` (pictures from assets/art into
-  `ui/*_art.c`, e.g. `python3 tools/png2c.py assets/art/glove.png ui/glove_art.c glove_art 80`; declared in `ui/art.h`), `tools/release.sh` (the public firmware for the panel:
+  `ui/*_art.c`, e.g. `python3 tools/png2c.py assets/art/glove.png ui/glove_art.c glove_art 80`; declared in `ui/art.h`),
+  `tools/aqua2c.py` (assets/art/aqua → ui/aqua_bg.c, aqua_fish.c, aqua_front.c; split so each stays under the web
+  uploader's 3.8 MB), `tools/release.sh` (the public firmware for the panel:
   `docs/firmware/firmware.js`, built with `KEYPET_PUBLIC=1` in `firmware/build-release`).
 - Public vs the owner's build: `private/` is gitignored; if `private/aitu_mark.c` exists the sim and firmware add it and
   define `KEYPET_AITU` (the AITU mark on the badge). Without it the badge draws Pip's eyes. Nothing personal goes in git:
@@ -95,6 +97,20 @@ cycle leaves room for a snack: `pet_peckish` caps food at `pet_tune.wake_food`. 
 VOICE_GIGGLE and hops, then "hehe". `pip_action(PIP_ACT_FEED)` (the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
+
+**Aquarium** (`ui/aquarium.c`, menu row 3): a painted scene (RGB565), three fish (ARGB, facing right, nearest first)
+at three depths: sizes, speed and a fade into the water blue make the depth, the far ones drawn behind; the tail wave is
+warped into 4 frames per side and a turn squeezes the fish edge-on (`frame()`), all drawn at the first opening and kept
+(~1.4 MB PSRAM); bubbles from an airstone, plants in front (`aqua_front`, RGB565A8, optional); a tap drops flakes the fish
+chase. New pictures: replace assets/art/aqua/*.png, run tools/aqua2c.py.
+
+**«Привет» and the palm** (firmware only; the sims have `h` and `w`): firmware/main/hello.c runs ESP-SR's English
+MultiNet7 (component espressif/esp-sr, `CONFIG_SR_MN_EN_MULTINET7_QUANT`, model in the `model` partition, packed and
+flashed by esp-sr's CMake, so it is a part of firmware.js) on core 1 at low priority, fed by the mic task only while
+the face is lit and on screen, and only for 2.5 s after the level rises above the room (with a 0.25 s pre-roll);
+«привет» is several English spellings of command 1 → `pip_hello()` (PIP_HAPPY "hello", no sound, «Привет!» caption).
+main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
+is no touch. Partitions: two 6 MB app slots, storage, `model` 4 MB at the end.
 
 **Shade** (`ui/shade.c`, on `lv_layer_top()`): a strip along the top rim (hidden on the menu and while dark) catches
 pulls: pull ≥34 px and hold 1 s → the battery peek; two pulls within 1.2 s, holding the second 0.45 s → the shade
