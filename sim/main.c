@@ -26,6 +26,7 @@
                  Z              "Обновление" on top: the panel is about to flash
                  E<0|1>         energy saving off/on
                  h              someone says «Привет» (the board recognises it, firmware/main/hello.c)
+                 r              he asks for food now (he does it himself when hungry, about every 2.5 min)
                  w              a palm covers the screen (the board: several contacts held, main.c touch_read)
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
 #include "fakephone.h"
@@ -135,6 +136,7 @@ static void run_event(const char *ev)
         pip_action(PIP_ACT_FEED);
     } else if (ev[0] == 'f') pip_food(atoi(ev + 1));
     else if (ev[0] == 'h') pip_hello();
+    else if (ev[0] == 'r') pip_beg();
     else if (ev[0] == 'w') pip_palm();
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
     else if (ev[0] == 'R') pet_rare_now(pip_pet(), pip_find_mood(ev + 1));
