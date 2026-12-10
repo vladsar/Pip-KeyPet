@@ -193,8 +193,9 @@ img, st = run("0.5:h", 1.6, "hello")
 ok &= check("«Привет» heard -> glad, says it back", st["reaction"] == "hello" and st["mood"] == "happy", st)
 rgbh = Image.open(os.path.join(tmp, "hello.png")).convert("RGB")
 white = lambda box: sum(1 for p in rgbh.crop(box).getdata() if min(p) > 200)
-ok &= check("«Привет»: a glove waves under his right eye, «Привет, привет!» over his head",
-            white((290, 290, 420, 430)) > 1500 and white((90, 10, 380, 85)) > 300, (white((290, 290, 420, 430)), white((90, 10, 380, 85))))
+ok &= check("«Привет»: one hand waves under his eye (his right, the viewer's left), «Привет, привет!» over his head",
+            white((46, 290, 176, 440)) > 1500 and white((290, 290, 420, 440)) < 200 and white((90, 10, 380, 85)) > 300,
+            (white((46, 290, 176, 440)), white((290, 290, 420, 440)), white((90, 10, 380, 85))))
 _, st = run("0.5:h", 4.5)
 ok &= check("...and both go away", st["reaction"] != "hello", st)
 _, st = run("0.5:w", 1.0)
