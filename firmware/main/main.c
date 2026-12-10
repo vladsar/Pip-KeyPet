@@ -486,7 +486,12 @@ static void sensors_task(void *arg)
             ESP_LOGI(TAG, "worst in 5 s: Pip's frame %.0f ms (%s%s%s), refresh %.0f ms (%s), face draw %.0f ms", wf, wm, *wr ? ", " : "", wr,
                      refr_worst, refr_worst_on, face_worst);
             refr_worst = face_worst = 0;
-            if (mic_on()) ESP_LOGI(TAG, "mic: %.0f dB, loudest %.0f dB in 5 s%s", mic_db(), mic_peak, mic_blowing() ? ", blowing" : "");
+            if (mic_on()) {
+                ESP_LOGI(TAG, "mic: %.0f dB, loudest %.0f dB in 5 s%s", mic_db(), mic_peak, mic_blowing() ? ", blowing" : "");
+                char hs[256];
+                hello_status(hs, sizeof hs);
+                ESP_LOGI(TAG, "%s", hs);
+            }
             mic_peak = 0;
             ESP_LOGI(TAG, "pet: %02d h food=%.2f energy=%.2f fun=%.2f love=%.2f walk=%.2f day=%+.2f %s", in.hour, in.food,
                      in.energy, in.fun, in.love, in.walk, in.day_mood, in.asleep ? "asleep" : "awake");

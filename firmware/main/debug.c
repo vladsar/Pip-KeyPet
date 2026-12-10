@@ -256,6 +256,13 @@ static void command(char *line)
     if (!strcmp(c, "tune")) { tune(); return; }
     if (!strcmp(c, "config")) { config(); return; }
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
+    if (!strcmp(c, "hello")) { /* «Привет»: what the recogniser does; "hello thr 0.3" sets its threshold */
+        if (n > 2 && !strcmp(arg[1], "thr")) hello_threshold(a2);
+        char s[256];
+        hello_status(s, sizeof s);
+        put(s), put("\n");
+        return;
+    }
     if (!strcmp(c, "bat")) { if (n > 1 && !strcmp(arg[1], "clear")) batlog_clear(); batlog_dump(put); return; }
     ui_lock();
     if (!strcmp(c, "mood") && n > 1) pip_set_mood((int)a1);

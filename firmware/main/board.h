@@ -17,6 +17,8 @@ void debug_start(void);
 void hello_start(void);                       /* «Привет»: the speech model (hello.c), loaded in the background */
 void hello_feed(const int16_t *s, int n);     /* every mic buffer, 16 kHz mono */
 void hello_listen(bool on);                   /* only while his face is lit and on screen */
+void hello_status(char *out, int n);          /* a line on what it does (and resets its loudest level) */
+void hello_threshold(float t);                /* MultiNet's detection threshold, 0..1 */
 void settings_save(void);       /* power, features, brightness, privacy into NVS */
 void settings_bright(int pct);  /* the panel's full brightness, 10..100 */
 int settings_brightness(void);

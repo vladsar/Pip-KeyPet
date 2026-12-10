@@ -1,8 +1,10 @@
 /* «Привет»: Espressif's ESP-SR listens for it with MultiNet7 (English; the model sits in the "model" partition and is
-   flashed with the firmware). The word is spelled to its English letter-to-sound rules a few ways, close to how
-   «привет» sounds. It runs only while Pip's face is lit and someone is speaking: the mic task hands every buffer
-   over (hello_feed), a level gate opens on a voice (with a quarter second of what came before), and MultiNet gets
-   about two and a half seconds of it - so it costs nothing in a quiet room and nothing while dark. */
+   flashed with the firmware). The word is spelled to English letter-to-sound rules a few ways, close to how «привет»
+   sounds. It runs only while Pip's face is lit and someone is speaking: the mic task hands every buffer over
+   (hello_feed), a level gate opens on a voice (with a quarter second of what came before), and MultiNet gets about
+   three seconds of it, levelled to a steady loudness (MultiNet normally sits behind Espressif's AGC).
+   While it listens the task runs above the face renderer on core 1: a recogniser that falls behind loses audio and
+   hears nothing. `hello` on the debug link prints what it is doing; `hello thr 0.3` changes the threshold. */
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -15,31 +17,67 @@
 #include "model_path.h"
 #include "pip.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "hello";
-static const char *const SPELLINGS[] = {"privet", "pree vet", "pri vyet", "pre vet", "free vet"};
-#define LISTEN_MS 2500
-#define PREROLL 8 /* chunks kept from before the voice */
+static const char *const SPELLINGS[] = {"privet", "pree vet", "pree vyet", "pri vet", "privyet", "pre vet", "pree yet"};
+#define LISTEN_MS 3000
+#define PREROLL 10  /* chunks kept from before the voice (~0.3 s) */
+#define PRIO_IDLE 2
+#define PRIO_LISTEN 7 /* above the face worker (6) on core 1 */
 
 static StreamBufferHandle_t sb;
 static volatile bool ready, on;
+static const esp_mn_iface_t *mn;
+static model_iface_data_t *md;
+static struct {
+    const char *state;               /* "loading", "no model", "ready" */
+    float floor, rms_max, gain, thr;
+    int gates, heard, drops, chunks;
+    char last[64];
+} st = {.state = "loading", .floor = 300, .gain = 1, .thr = 0.25f};
 
 void hello_feed(const int16_t *s, int n)
 {
-    if (ready && on) xStreamBufferSend(sb, s, n * sizeof *s, 0); /* full: drop, never wait in the mic task */
+    if (!ready || !on) return;
+    if (xStreamBufferSend(sb, s, n * sizeof *s, 0) < n * sizeof *s) st.drops++; /* never wait in the mic task */
 }
 
 void hello_listen(bool yes) { on = yes; }
+
+void hello_threshold(float t)
+{
+    st.thr = t;
+    if (md) mn->set_det_threshold(md, t);
+}
+
+void hello_status(char *out, int n)
+{
+    snprintf(out, n, "hello: %s, %s, room %.0f, loudest %.0f, gain %.1f, thr %.2f, voices %d, heard %d, dropped %d, chunks %d, last \"%s\"",
+             st.state, on ? "listening" : "off (needs his face lit, Слух on, no eco)", st.floor, st.rms_max, st.gain, st.thr, st.gates,
+             st.heard, st.drops, st.chunks, st.last);
+    st.rms_max = 0;
+}
+
+static void level(int16_t *buf, int n, float rms) /* a slow AGC to a steady speaking level */
+{
+    if (rms > 200) st.gain += (fminf(10, fmaxf(1, 3000 / rms)) - st.gain) * 0.15f;
+    for (int i = 0; i < n; i++) {
+        float v = buf[i] * st.gain;
+        buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    }
+}
 
 static void hello_task(void *arg)
 {
     (void)arg;
     srmodel_list_t *models = esp_srmodel_init("model");
     char *name = models ? esp_srmodel_filter(models, ESP_MN_PREFIX, ESP_MN_ENGLISH) : NULL;
-    const esp_mn_iface_t *mn = name ? esp_mn_handle_from_name(name) : NULL;
-    model_iface_data_t *md = mn ? mn->create(name, 6000) : NULL;
+    mn = name ? esp_mn_handle_from_name(name) : NULL;
+    md = mn ? mn->create(name, 6000) : NULL;
     if (!md) {
+        st.state = "no model";
         ESP_LOGW(TAG, "no speech model (%s): no «Привет»", name ? name : "the model partition is empty");
         vTaskDelete(NULL);
     }
@@ -49,51 +87,66 @@ static void hello_task(void *arg)
         if (esp_mn_commands_add(1, SPELLINGS[i]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", SPELLINGS[i]);
     esp_mn_error_t *err = esp_mn_commands_update();
     if (err && err->num) ESP_LOGW(TAG, "%d spellings not understood", err->num);
+    mn->set_det_threshold(md, st.thr);
     int chunk = mn->get_samp_chunksize(md), rate = mn->get_samp_rate(md);
     int16_t *buf = heap_caps_malloc(chunk * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     int16_t *ring = heap_caps_malloc(chunk * 2 * PREROLL, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    sb = xStreamBufferCreate(chunk * 2 * 6, chunk * 2);
-    if (!buf || !ring || !sb) { ESP_LOGW(TAG, "out of memory"); vTaskDelete(NULL); }
+    sb = xStreamBufferCreate(chunk * 2 * 24, chunk * 2);
+    if (!buf || !ring || !sb) {
+        st.state = "out of memory";
+        ESP_LOGW(TAG, "out of memory");
+        vTaskDelete(NULL);
+    }
     ESP_LOGI(TAG, "%s ready: %d-sample chunks at %d Hz", name, chunk, rate);
+    st.state = "ready";
     ready = true;
-    float floor = 300; /* the room's level, rms */
     int head = 0, filled = 0, left = 0, per_listen = LISTEN_MS * rate / 1000 / chunk;
     for (;;) {
         size_t got = 0;
         while (got < (size_t)chunk * 2) got += xStreamBufferReceive(sb, (uint8_t *)buf + got, chunk * 2 - got, portMAX_DELAY);
+        st.chunks++;
         float e = 0;
         for (int i = 0; i < chunk; i++) e += (float)buf[i] * buf[i];
         float rms = sqrtf(e / chunk);
+        st.rms_max = fmaxf(st.rms_max, rms);
         if (left <= 0) {
-            if (rms > fmaxf(floor * 3, 500)) { /* a voice: listen, starting with what came just before it */
-                left = per_listen;
+            if (rms > fmaxf(st.floor * 2.5f, 250)) { /* a voice: listen, starting with what came just before it */
+                left = per_listen, st.gates++;
+                vTaskPrioritySet(NULL, PRIO_LISTEN);
                 mn->clean(md);
-                for (int k = 0; k < filled; k++) mn->detect(md, ring + ((head - filled + k + PREROLL) % PREROLL) * chunk);
+                for (int k = 0; k < filled; k++) {
+                    int16_t *c = ring + ((head - filled + k + PREROLL) % PREROLL) * chunk;
+                    level(c, chunk, rms);
+                    mn->detect(md, c);
+                }
                 filled = 0;
             } else {
-                floor += (rms - floor) * (rms < floor ? 0.2f : 0.02f); /* falls fast, rises slowly */
+                st.floor += (rms - st.floor) * (rms < st.floor ? 0.2f : 0.02f); /* falls fast, rises slowly */
                 memcpy(ring + head * chunk, buf, chunk * 2), head = (head + 1) % PREROLL;
                 if (filled < PREROLL) filled++;
                 continue;
             }
         }
         left--;
-        esp_mn_state_t st = mn->detect(md, buf);
-        if (st == ESP_MN_STATE_DETECTED) {
-            esp_mn_results_t *r = mn->get_results(md);
-            ESP_LOGI(TAG, "heard %d (%.2f) %s", r->command_id[0], r->prob[0], r->string);
-            if (r->num > 0 && r->command_id[0] == 1) {
+        level(buf, chunk, rms);
+        esp_mn_state_t r = mn->detect(md, buf);
+        if (r == ESP_MN_STATE_DETECTED) {
+            esp_mn_results_t *res = mn->get_results(md);
+            snprintf(st.last, sizeof st.last, "%s %.2f", res->num ? res->string : "?", res->num ? res->prob[0] : 0);
+            ESP_LOGI(TAG, "heard: %s", st.last);
+            if (res->num > 0 && res->command_id[0] == 1) {
+                st.heard++;
                 ui_lock();
                 pip_hello();
                 ui_unlock();
             }
             left = 0;
-        } else if (st == ESP_MN_STATE_TIMEOUT) left = 0;
-        if (left <= 0) mn->clean(md);
+        } else if (r == ESP_MN_STATE_TIMEOUT) left = 0;
+        if (left <= 0) mn->clean(md), vTaskPrioritySet(NULL, PRIO_IDLE);
     }
 }
 
 void hello_start(void)
 {
-    xTaskCreatePinnedToCore(hello_task, "hello", 8192, NULL, 2, NULL, 1); /* low priority: the face comes first */
+    xTaskCreatePinnedToCore(hello_task, "hello", 8192, NULL, PRIO_IDLE, NULL, 1);
 }
