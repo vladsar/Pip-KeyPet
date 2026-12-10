@@ -43,7 +43,8 @@ ok = True
 r = subprocess.run([os.path.join(os.path.dirname(sim), "face_test")], capture_output=True, text=True)
 ok &= check("renderer: no clipped or shaved eyes (face_test)", r.returncode == 0, r.stderr.strip())
 # held under 0.65 s: longer, a still finger opens the action panel
-imgs = {n: run(e, 0.65, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,20")]}
+# (the top rim's strip is the pull-down's: "up" touches just below it)
+imgs = {n: run(e, 0.65, name=n)[0] for n, e in [("left", "0:k5 0.1:d20,233"), ("right", "0:k5 0.1:d446,233"), ("up", "0:k5 0.1:d233,40")]}
 left, right, up = (eyes(imgs[n]) for n in ("left", "right", "up"))
 pl, pr, pu = (pupils(imgs[n]) for n in ("left", "right", "up"))
 ok &= check("looks at the finger", pl[0] < 213 < 253 < pr[0] and pu[1] < 213, (pl, pr, pu))
@@ -105,10 +106,21 @@ ok &= check("meet ends in like or dislike", st["reaction"] in ("likes", "dislike
 # the pet behind the face
 r = subprocess.run([os.path.join(os.path.dirname(sim), "pet_test")], capture_output=True, text=True)
 ok &= check("pet logic over simulated days (pet_test)", r.returncode == 0, r.stderr.strip())
-_, st = run("0.2:T8 0.5:F", 4.0)  # the cookie flies in, three bites and the rest, then he is pleased
-ok &= check("feeding a hungry pet -> he eats it all, yum", st["reaction"] == "yum" and st["mood"] == "content", st)
+_, st = run("0.2:T8 0.5:F", 4.0)  # gloves bring the cookie, three crunchy bites and the rest, then thanks: hearts, hops
+ok &= check("feeding a hungry pet -> he eats it all and is grateful", st["reaction"] == "thanks" and st["mood"] == "love", st)
+_, st = run("0.2:T4 0.5:F", 4.4)
+ok &= check("feeding a pet not so hungry -> yum", st["reaction"] == "yum" and st["mood"] == "content", st)
 _, st = run("0.3:F", 4.0)
 ok &= check("feeding a full pet -> eats, then too full", st["reaction"] == "too" and st["mood"] == "nauseous", st)
+cookies = "0.2:T8 0.5:F 4.5:F 8.5:F 12.5:F 16.5:F"
+_, st = run(cookies, 8.0)
+ok &= check("hungry: the second cookie is thanked for too", st["reaction"] == "thanks", st)
+_, st = run(cookies, 12.0)
+ok &= check("...the third is just yum", st["reaction"] == "yum", st)
+_, st = run(cookies, 16.0)
+ok &= check("...four cookies and still not too full", st["reaction"] == "yum", st)
+_, st = run(cookies, 20.5)
+ok &= check("...the fifth is one too many", st["reaction"] == "too", st)
 # the action panel: hold the face still; a round button feeds him (more buttons will join it)
 _, st = run("0.3:d233,233 1.2:u", 1.5)
 ok &= check("hold the face still -> the action panel", st["panel"] == "1" and st["screen"] == "pip", st)
@@ -131,8 +143,41 @@ feed = "0.05:T8 0.3:d233,233 1.2:u 1.5:d233,368 1.55:u"
 _, st = run(feed, 2.4, "meal")
 eating = cookie_px("meal")
 ok &= check("action panel: the cookie button -> he munches the cookie", st["reaction"] == "yum" and st["panel"] == "0" and eating > 60, (st, eating))
+def glove_px(name):  # the gloves' bluish ink outline: nothing else on his screen has it
+    im = Image.open(os.path.join(tmp, name + ".png")).convert("RGB")
+    return sum(1 for y in range(200, 466, 2) for x in range(40, 426, 2) if (x - 233) ** 2 + (y - 233) ** 2 < 225 ** 2  # not the bezel
+               and (lambda r, g, b: 28 < r < 64 and abs(r - g) < 6 and b - r >= 6)(*im.getpixel((x, y))))
+ok &= check("...two gloves hold it", glove_px("meal") > 40, glove_px("meal"))
 _, st = run(feed, 5.0, "meal_done")
-ok &= check("...and it is gone, he is pleased", cookie_px("meal_done") < 5 and st["reaction"] == "yum", (st, cookie_px("meal_done")))
+ok &= check("...and it is gone, the gloves too, he says thanks", cookie_px("meal_done") < 5 and glove_px("meal_done") < 5 and st["reaction"] == "thanks",
+            (st, cookie_px("meal_done"), glove_px("meal_done")))
+# the pull from the top rim: hold 1 s for the battery; twice, holding the second, for the shade
+pull = "0.5:d233,6 0.6:m233,64"
+_, st = run("0.4:J73 " + pull, 1.9)
+ok &= check("pull down from the top rim and hold 1 s -> the battery", st["shade"] == "1" and st["screen"] == "pip", st)
+_, st = run("0.4:J73 " + pull + " 2.0:u", 4.4)
+ok &= check("...let go: it lingers, then goes", st["shade"] == "0", st)
+_, st = run(pull + " 0.7:u", 2.0)
+ok &= check("a quick pull on Pip does nothing", st["shade"] == "0" and st["screen"] == "pip", st)
+twice = pull + " 0.7:u 0.9:d233,6 1.0:m233,64 1.6:u"
+_, st = run(twice, 2.2)
+ok &= check("pull twice, holding the second -> the shade", st["shade"] == "2", st)
+_, st = run("0.2:oclock 0.8:d233,6 0.9:m233,70 1.0:u", 2.0)
+ok &= check("in an app one quick pull still goes back to the menu", st["screen"] == "menu" and st["shade"] == "0", st)
+_, st = run("0.2:oclock 0.8:d233,6 0.9:m233,70 1.0:u 1.2:d233,6 1.3:m233,70 2.0:u", 2.6)
+ok &= check("...twice: the shade, over the app", st["screen"] == "clock" and st["shade"] == "2", st)
+_, st = run(twice + " 2.0:d120,157 2.1:m200,157 2.2:m250,157 2.3:u", 2.6)
+ok &= check("shade: drag the bar -> brightness", st["bright"] == "60", st)
+_, st = run(twice + " 2.0:d371,267 2.1:u", 2.4)
+ok &= check("shade: the Эко switch", st["eco"] == "1" and st["shade"] == "2", st)
+_, st = run(twice + " 2.0:d233,380 2.05:m233,330 2.1:m233,260 2.15:m233,180 2.2:u", 3.4)
+ok &= check("shade: swipe up rolls it up", st["shade"] == "0", st)
+_, st = run(twice + " 2.0:P", 2.8)
+ok &= check("shade: a side button rolls it up, nothing else", st["shade"] == "0" and st["screen"] == "pip", st)
+_, st = run(twice, 13.5)
+ok &= check("shade: left alone it rolls up", st["shade"] == "0", st)
+_, st = run("0.2:P 0.8:d233,6 0.9:m233,64", 2.4)
+ok &= check("the menu has no pull-down", st["screen"] == "menu" and st["shade"] == "0", st)
 _, st = run("0.2:T13", 1.0)
 ok &= check("01:00 -> asleep on its own", st["mood"] == "asleep" and st["asleep"] == "1", st)
 _, st = run("0.2:T13 0.6:d233,233 0.65:u", 1.0)

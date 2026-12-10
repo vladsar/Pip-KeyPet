@@ -68,7 +68,7 @@ int main(void)
     CHECK(seen[PIP_SICK] && kinds >= 4, "neglect: several faces take turns, sick among them");
 
     /* care fixes it */
-    for (int i = 0; i < 3; i++) pet_event(&p, PET_FEED);
+    for (int i = 0; i < 8; i++) pet_event(&p, PET_FEED); /* a cookie is pet_tune.cookie: from empty it takes eight */
     for (int i = 0; i < 40; i++) pet_event(&p, PET_STROKE);
     for (int i = 0; i < 3; i++) pet_event(&p, PET_PLAY);
     for (int i = 0; i < 3000; i++) pet_event(&p, PET_STEP);
