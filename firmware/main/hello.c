@@ -52,7 +52,7 @@ static struct {
     char last[64];
     char models[48];  /* what the loader found: "count:last name" */
     char mem[48];     /* what the model took, or why it is not loaded */
-} st = {.state = "loading", .floor = 300, .gain = 8, .thr = 0.15f};
+} st = {.state = "loading", .floor = 300, .gain = 8, .thr = 0.10f};
 
 void hello_feed(const int16_t *s, int n)
 {
