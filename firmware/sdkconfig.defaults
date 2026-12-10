@@ -24,10 +24,11 @@ CONFIG_LV_USE_ARCLABEL=y
 # the clock's face picker (its cards are snapshots of the faces); with an old firmware/sdkconfig: delete it first
 CONFIG_LV_USE_SNAPSHOT=y
 
-# Pip's face render is a large hot loop on both cores: bigger caches keep code and the frame from thrashing
-# the flash/PSRAM bus the two cores share
+# Pip's face render is a large hot loop on both cores: a bigger instruction cache keeps code from thrashing the
+# flash/PSRAM bus the two cores share. The data cache is the default 32 KB: 64 KB took 32 KB of internal RAM, and the
+# speech model (MultiNet, «Привет») needs ~18 KB of it next to BLE and the display DMA
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
-CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 
 # The iPhone link: NimBLE, host memory in PSRAM, bonds kept in NVS, room for ANCS replies in one packet;
