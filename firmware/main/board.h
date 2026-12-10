@@ -15,6 +15,7 @@ void batlog_clear(void);
 
 void debug_start(void);
 void hello_start(void);                       /* «Привет»: the speech model (hello.c), loaded in the background */
+void hello_release(void);                     /* frees the speech model (~3 MB PSRAM) before an app opens */
 void hello_feed(const int16_t *s, int n);     /* every mic buffer, 16 kHz mono */
 void hello_listen(bool on);                   /* only while his face is lit and on screen */
 void hello_status(char *out, int n);          /* a line on what it does (and resets its loudest level) */
