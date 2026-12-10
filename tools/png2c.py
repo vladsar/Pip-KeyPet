@@ -7,7 +7,9 @@ from PIL import Image
 
 src, out, name, size = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 im = Image.open(src).convert("RGBA")
-im = im.crop(im.getbbox())
+alpha = im.getchannel("A").point(lambda v: v if v >= 8 else 0)  # generators leave faint specks far from the picture
+im.putalpha(alpha)
+im = im.crop(alpha.getbbox())
 side = max(im.size)
 sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
