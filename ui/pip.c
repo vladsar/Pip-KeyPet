@@ -657,7 +657,7 @@ static void panel_tick(float dt)
 #define MEAL_BITES 4       /* three bites out of it, the fourth takes what is left */
 #define N_CRUMBS 18
 #define GLOVE 80           /* px, each glove holds the cookie by its side (glove_art_size) */
-#define GLOVE_OFF 70       /* glove centre from the cookie's: the fingers come over its rim */
+#define GLOVE_OFF 72       /* glove centre from the cookie's: the fingers come over its rim */
 #define GLOVE_DY 6
 #define GLOVES_GO 0.55f    /* s for the empty gloves to drift off */
 #define N_HEARTS 10
