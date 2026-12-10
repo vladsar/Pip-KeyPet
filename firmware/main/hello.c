@@ -34,6 +34,15 @@ static const char *const PRIVET[][2] = {
 };
 /* and English greetings by their spelling: they say hello as well */
 static const char *const SPELLINGS[] = {"hello", "hello pip", "hi pip", "hey pip", "privet", "pree vet"};
+
+/* command 2, a fright: «руки вверх» [ruki vverx] and «пиу-пиу» by their sounds (UW o, K K, HH h), "hands up" and
+   "pew pew" by their spelling → pip_hands_up() */
+static const char *const HANDS_UP[][2] = {
+    {"ruki vverh", "RoKmVfRh"},  {"ruki vverh v", "RoKmVVfRh"}, {"ruki vverh k", "RoKmVfRK"}, {"ruki vverh ih", "RoKgVfRh"},
+    {"ruki verh y", "RoKmVYfRh"}, {"piu piu", "PmoPmo"},         {"piu piu y", "PYoPYo"},     {"piu piu iy y", "PmYoPmYo"},
+    {"piu", "PmYo"},
+};
+static const char *const HANDS_UP_SPELLINGS[] = {"hands up", "pew pew"};
 #define LISTEN_MS 3000
 #define PREROLL 10  /* chunks kept from before the voice (~0.3 s) */
 #define HELLO_PSRAM_NEED (3300 * 1024) /* MultiNet7 takes ~2920 KB of PSRAM (Espressif's benchmark), plus room */
@@ -125,6 +134,10 @@ static bool load(void) /* under lock */
         if (esp_mn_commands_phoneme_add(1, PRIVET[i][0], PRIVET[i][1]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", PRIVET[i][1]);
     for (unsigned i = 0; i < sizeof SPELLINGS / sizeof SPELLINGS[0]; i++)
         if (esp_mn_commands_add(1, SPELLINGS[i]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", SPELLINGS[i]);
+    for (unsigned i = 0; i < sizeof HANDS_UP / sizeof HANDS_UP[0]; i++)
+        if (esp_mn_commands_phoneme_add(2, HANDS_UP[i][0], HANDS_UP[i][1]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", HANDS_UP[i][1]);
+    for (unsigned i = 0; i < sizeof HANDS_UP_SPELLINGS / sizeof HANDS_UP_SPELLINGS[0]; i++)
+        if (esp_mn_commands_add(2, HANDS_UP_SPELLINGS[i]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", HANDS_UP_SPELLINGS[i]);
     esp_mn_error_t *err = esp_mn_commands_update();
     if (err && err->num) ESP_LOGW(TAG, "%d spellings not understood", err->num);
     mn->set_det_threshold(md, st.thr);
@@ -228,7 +241,7 @@ static void hello_task(void *arg)
         }
         left--;
         level(buf, chunk, rms);
-        bool hello = false;
+        int heard = 0; /* 1: «привет», 2: «руки вверх» */
         xSemaphoreTake(lock, portMAX_DELAY);
         if (!md) left = 0;
         else {
@@ -237,7 +250,7 @@ static void hello_task(void *arg)
                 esp_mn_results_t *res = mn->get_results(md);
                 snprintf(st.last, sizeof st.last, "%.40s %.2f", res->num ? res->string : "?", res->num ? res->prob[0] : 0);
                 ESP_LOGI(TAG, "heard: %s", st.last);
-                hello = res->num > 0 && res->command_id[0] == 1;
+                heard = res->num > 0 ? res->command_id[0] : 0;
                 left = 0;
             } else if (r == ESP_MN_STATE_TIMEOUT) left = 0, st.timeouts++;
             else if (left <= 0) st.quiet++;
@@ -245,10 +258,11 @@ static void hello_task(void *arg)
         }
         xSemaphoreGive(lock);
         if (left <= 0) vTaskPrioritySet(NULL, PRIO_IDLE);
-        if (hello) { /* outside the lock: the UI task may be waiting for it in hello_release */
+        if (heard == 1 || heard == 2) { /* outside the lock: the UI task may be waiting for it in hello_release */
             st.heard++;
             ui_lock();
-            pip_hello();
+            if (heard == 1) pip_hello();
+            else pip_hands_up();
             ui_unlock();
         }
     }
