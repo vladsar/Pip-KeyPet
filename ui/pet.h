@@ -104,6 +104,7 @@ typedef struct {
                                                         likes that come out shy, of dislikes that stay wary; annoyed
                                                         this much a dislike is belligerent */
     float full_line, disgust_s;         /* fed over full_line: nauseous, and again within disgust_s: disgusted */
+    float cookie, grateful;             /* what one cookie fills; fed under grateful, he is moved and says thank you */
     float play_tired, play_bored;       /* play: refuses under this energy, can't wait under this fun */
     float rewake_min;                   /* woken again this soon after the last time: indignant */
 } pet_tune_t;

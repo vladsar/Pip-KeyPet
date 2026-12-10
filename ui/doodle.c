@@ -100,6 +100,75 @@ void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bi
         }
 }
 
+/* ---------- the hands that bring the cookie: gloves, nobody in them ---------- */
+
+static float capsule(float x, float y, float ax, float ay, float bx, float by, float r)
+{
+    float pax = x - ax, pay = y - ay, bax = bx - ax, bay = by - ay;
+    float h = clamp01((pax * bax + pay * bay) / (bax * bax + bay * bay));
+    return hypotf(pax - bax * h, pay - bay * h) - r;
+}
+
+void doodle_glove(uint32_t *px, int w, int h, bool mirror)
+{
+    /* in a 100-unit square, holding to the right: a chubby palm, three short fat fingers curled over the thing held, a
+       plump thumb over its top, a puffy cuff at the wrist; drawn back to front, each with its own ink line, so the lines
+       part the fingers. Soft light from the top left, the classic three stitches on the back. */
+    enum { N = 6 };
+    const float part[N][5] = { /* capsule a, b, radius (the palm is a fat one) */
+        {42, 52, 44, 60, 30},    /* palm */
+        {66, 80, 73, 80, 12},    /* lowest finger */
+        {68, 61, 77, 61, 13.5f}, /* middle */
+        {66, 41, 74, 40, 13},    /* upper */
+        {48, 24, 61, 20, 12.5f}, /* thumb, over the top of the thing */
+        {21, 44, 21, 70, 18},    /* the cuff */
+    };
+    float k = fminf(w, h) / 100.0f, ink = 3.0f * k;
+    memset(px, 0, (size_t)w * h * 4);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float ux = (x + 0.5f) / k, uy = (y + 0.5f) / k;
+            if (mirror) ux = 100 - ux;
+            for (int i = 0; i < N; i++) {
+                float d = capsule(ux, uy, part[i][0], part[i][1], part[i][2], part[i][3], part[i][4]) * k; /* px */
+                float a = clamp01(0.5f - d);
+                if (a <= 0) continue;
+                /* round shading: lighter towards the part's top left, a soft grey towards its far edge */
+                float cx = (part[i][0] + part[i][2]) * 0.5f, cy = (part[i][1] + part[i][3]) * 0.5f, r = part[i][4];
+                float lit = clamp01(0.55f - ((ux - cx) * 0.4f + (uy - cy) * 0.9f) / (r * 2.2f));
+                float edge = clamp01(-d / (r * k * 0.55f)); /* 0 at the rim, 1 inside */
+                float v = 0.80f + 0.20f * lit * edge + 0.08f * edge;
+                if (i == N - 1) v *= 0.93f; /* the cuff a touch greyer */
+                uint32_t g = (uint32_t)(fminf(v, 1) * 255);
+                uint32_t fill = g << 16 | g << 8 | (uint32_t)fminf(g + 6, 255); /* a hint of cool blue */
+                uint32_t c = d > -ink ? 0x2A2A36 : fill;                       /* the ink line round each part */
+                if (i == 0) { /* three stitches on the back of the hand */
+                    for (int st = 0; st < 3; st++)
+                        if (capsule(ux, uy, 34, 46 + st * 9, 46, 46 + st * 9, 1.5f) < 0) c = 0xA4A4B2;
+                }
+                if (i == N - 1 && fabsf(uy - 57) < 10 && fabsf(ux - 21) < 1.6f) c = 0xB4B4C2; /* the cuff's fold */
+                over(&px[y * w + x], 0xFF000000u | c, a);
+            }
+        }
+}
+
+void doodle_heart(uint32_t *px, int w, int h, uint32_t rgb)
+{
+    memset(px, 0, (size_t)w * h * 4);
+    float s = fminf(w, h) * 0.5f;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            /* (x^2 + y^2 - 1)^3 - x^2 y^3 <= 0, y up; the edge by its gradient, numerically */
+            float fx = (x + 0.5f - w / 2.0f) / s * 1.18f, fy = -(y + 0.5f - h / 2.0f) / s * 1.18f + 0.15f, e = 0.01f;
+#define HEART(X, Y) (powf((X) * (X) + (Y) * (Y) - 1, 3) - (X) * (X) * (Y) * (Y) * (Y))
+            float f = HEART(fx, fy), gx = (HEART(fx + e, fy) - f) / e, gy = (HEART(fx, fy + e) - f) / e;
+#undef HEART
+            float d = f / fmaxf(hypotf(gx, gy), 1e-4f) * s / 1.18f; /* about pixels */
+            float a = clamp01(0.5f - d);
+            if (a > 0) over(&px[y * w + x], 0xFF000000u | rgb, a);
+        }
+}
+
 /* ---------- app icons ---------- */
 
 static float box(float x, float y, float hw, float hh, float r) /* rounded box SDF */
@@ -241,6 +310,66 @@ static float glyph(int icon, float x, float y)
     }
     }
     return 1e9f;
+}
+
+/* the shade's symbols, in the same 100-unit box (y down), negative inside */
+static float small_glyph(int g, float x, float y)
+{
+    switch (g) {
+    case GLYPH_SUN: { /* a disc and eight rays */
+        float d = hypotf(x, y) - 17;
+        for (int i = 0; i < 8; i++) {
+            float a = i * 0.785398f, c = cosf(a), s = sinf(a);
+            d = fminf(d, segment(x, y, c * 29, s * 29, c * 40, s * 40, 5));
+        }
+        return d;
+    }
+    case GLYPH_SPEAKER:
+    case GLYPH_MUTE: { /* a box and a cone; waves, or a cross for off */
+        float body = box(x + 24, y, 8, 10, 2);
+        float cone = fmaxf(fmaxf(-30 - x + 14, x - 2), (fabsf(y) - 10 - (x + 16) * 0.95f) * 0.72f);
+        float d = fminf(body, cone);
+        if (g == GLYPH_SPEAKER) {
+            for (int i = 0; i < 2; i++) {
+                float ring_d = ring(x - 2, y, 14 + i * 13, 3.6f);
+                d = fminf(d, fmaxf(ring_d, fabsf(y) - (x - 2) * 0.95f)); /* only the arc in front of the cone */
+            }
+        } else {
+            d = fminf(d, segment(x, y, 12, -12, 34, 12, 4));
+            d = fminf(d, segment(x, y, 12, 12, 34, -12, 4));
+        }
+        return d;
+    }
+    case GLYPH_MIC: { /* a capsule head in a cradle, on a stand */
+        float d = segment(x, y, 0, -24, 0, -2, 13);
+        d = fminf(d, fmaxf(ring(x, y + 6, 23, 3.8f), -(y + 4)));  /* the cradle's lower arc */
+        d = fminf(d, segment(x, y, 0, 30, 0, 40, 3.8f));
+        d = fminf(d, segment(x, y, -13, 41, 13, 41, 3.8f));
+        return d;
+    }
+    case GLYPH_SHAKE: { /* a phone outline, shaking lines either side */
+        float d = fabsf(box(x, y, 14, 25, 6)) - 3.8f;
+        for (int side = -1; side <= 1; side += 2) {
+            d = fminf(d, segment(x, y, side * 27, -13, side * 27, 13, 3.8f));
+            d = fminf(d, segment(x, y, side * 37, -6, side * 37, 6, 3.8f));
+        }
+        return d;
+    }
+    case GLYPH_LEAF: { /* two circles' lens along the diagonal, a vein cut out, a stalk */
+        float d = fmaxf(hypotf(x - 8.7f, y - 8.7f) - 34.3f, hypotf(x + 8.7f, y + 8.7f) - 34.3f);
+        d = fmaxf(d, -segment(x, y, -16, 16, 14, -14, 2.8f));
+        return fminf(d, segment(x, y, -20, 20, -34, 34, 4.2f));
+    }
+    }
+    return 1e9f;
+}
+
+void doodle_glyph(int glyph, uint8_t *a8, int stride, int size)
+{
+    float k = 100.0f / size;
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+            a8[y * stride + x] = (uint8_t)(255 * clamp01(0.5f - small_glyph(glyph, (x + 0.5f - size * 0.5f) * k, (y + 0.5f - size * 0.5f) * k) / k));
 }
 
 void doodle_icon_mask(int icon, uint8_t *a8, int stride, int size)

@@ -17,6 +17,10 @@ void shell_set_menu_style(int style);                   /* honeycomb, the first 
 void shell_set_theme(int theme);                        /* TH_* from theme.h: restyles the menu and the apps */
 int shell_menu_style(void);
 bool shell_open(const char *id);                        /* jump straight into an app */
+void shell_back(void);                                  /* in an app that does not use vertical drags: back to the menu */
+/* the host's settings, for the pull-down shade (shade.c): brightness 10..100 % and keeping the changes; without them
+   (the simulators) the shade keeps its own brightness and saves nothing */
+void shell_on_settings(int (*bright_get)(void), void (*bright_set)(int pct), void (*save)(void));
 
 /* ---------- for the apps ---------- */
 typedef struct {

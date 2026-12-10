@@ -646,13 +646,22 @@ static void panel_tick(float dt)
     s.glance_x = SCR / 2, s.glance_y = PANEL_Y, s.glance_left = 0.3f; /* he looks at what he is offered */
 }
 
-/* ---------- the meal: a cookie flies in under his eyes and he munches it, bite by bite, crumbs flying ---------- */
+/* ---------- the meal: two white gloves (nobody in them) bring a cookie under his eyes and he munches it, bite by
+   bite, crunching, crumbs flying; the first cookies after going hungry make him grateful: hearts, a hop, "спасибо!" ---------- */
 #define COOKIE 110         /* px */
 #define MEAL_Y 350         /* where he eats it */
 #define MEAL_ARRIVE 0.6f   /* s to fly in */
-#define BITE_EVERY 0.48f
+#define BITE_EVERY 0.62f   /* a crunch, then he chews (VOICE_NOM) */
+#define CHEW_AFTER 0.3f
 #define MEAL_BITES 4       /* three bites out of it, the fourth takes what is left */
 #define N_CRUMBS 18
+#define GLOVE 80           /* px, each glove holds the cookie by its side */
+#define GLOVE_OFF 62       /* glove centre from the cookie's */
+#define GLOVE_DY 12
+#define GLOVES_GO 0.55f    /* s for the empty gloves to drift off */
+#define N_HEARTS 10
+#define HEART 30
+#define THANKS_S 3.2f      /* the grateful ending */
 /* the bites in cookie units (100 across, centred), from the top: the right, the left, the middle; three circles each
    make the teeth marks */
 static const float BITES[3][3][3] = {
@@ -664,12 +673,15 @@ static const uint32_t CRUMB_INK[] = {0xC4843F, 0xE7B36A, 0x9A5A26, 0xF4D08F, 0x4
 
 static struct {
     bool on;
-    int result; /* what the pet made of it: content, nauseous (stuffed) or disgusted (refuses) */
-    int bites;
-    float t, x0, y0, x, y, vx, vy, kick;
-    lv_obj_t *img;
+    int result;    /* what the pet made of it: content, nauseous (stuffed) or disgusted (refuses) */
+    bool grateful; /* hungry before it: the cookie is a big deal */
+    int bites, hops;
+    float t, x0, y0, x, y, vx, vy, kick, chew;
+    float gone;    /* s since the gloves let go, < 0 while they hold it */
+    float thanks;  /* s left of the grateful ending */
+    lv_obj_t *img, *glove[2], *note;
     lv_draw_buf_t *buf;
-    part_t crumbs[N_CRUMBS];
+    part_t crumbs[N_CRUMBS], hearts[N_HEARTS];
 } ml;
 
 static void meal_draw(void)
@@ -695,32 +707,71 @@ static void crumbs(int n, float x, float y)
     }
 }
 
+static lv_obj_t *meal_image(lv_obj_t *parent, lv_draw_buf_t *b)
+{
+    lv_obj_t *o = lv_image_create(parent);
+    lv_image_set_src(o, b);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    return o;
+}
+
+static void meal_create(lv_obj_t *parent)
+{
+    ml.buf = lv_draw_buf_create(COOKIE, COOKIE, LV_COLOR_FORMAT_ARGB8888, 0);
+    LV_ASSERT_MALLOC(ml.buf);
+    ml.img = meal_image(parent, ml.buf);
+    for (int i = 0; i < N_CRUMBS; i++) {
+        lv_obj_t *o = ml.crumbs[i].o = lv_obj_create(parent);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_style_radius(o, 2, 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+    for (int i = 0; i < 2; i++) {
+        lv_draw_buf_t *b = lv_draw_buf_create(GLOVE, GLOVE, LV_COLOR_FORMAT_ARGB8888, 0);
+        LV_ASSERT_MALLOC(b);
+        doodle_glove((uint32_t *)b->data, GLOVE, GLOVE, i == 1); /* [0] holds its left side, [1] the right */
+        ml.glove[i] = meal_image(parent, b);
+    }
+    lv_draw_buf_t *h = lv_draw_buf_create(HEART, HEART, LV_COLOR_FORMAT_ARGB8888, 0); /* one picture, all the hearts */
+    LV_ASSERT_MALLOC(h);
+    doodle_heart((uint32_t *)h->data, HEART, HEART, 0xFF5C8A);
+    for (int i = 0; i < N_HEARTS; i++) ml.hearts[i].o = meal_image(parent, h);
+    ml.note = lv_label_create(parent);
+    lv_obj_remove_flag(ml.note, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void hearts(int n)
+{
+    for (int i = 0; i < n; i++) {
+        part_t *p = free_part(ml.hearts, N_HEARTS);
+        if (!p) return;
+        float side = lv_rand(0, 1) ? 1 : -1;
+        launch(p, SCR / 2 + side * frand(150, 195), frand(200, 300), -side * frand(0, 25), frand(-150, -90), frand(1.2f, 1.8f)); /* beside the eyes */
+    }
+}
+
 static void meal_start(float x, float y)
 {
     lv_obj_t *parent = lv_obj_get_parent(s.canvas);
-    if (!ml.img) {
-        ml.buf = lv_draw_buf_create(COOKIE, COOKIE, LV_COLOR_FORMAT_ARGB8888, 0);
-        LV_ASSERT_MALLOC(ml.buf);
-        ml.img = lv_image_create(parent);
-        lv_image_set_src(ml.img, ml.buf);
-        lv_obj_remove_flag(ml.img, LV_OBJ_FLAG_CLICKABLE);
-        for (int i = 0; i < N_CRUMBS; i++) {
-            lv_obj_t *o = ml.crumbs[i].o = lv_obj_create(parent);
-            lv_obj_remove_style_all(o);
-            lv_obj_set_style_radius(o, 2, 0);
-            lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-            lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
-        }
-    }
+    if (!ml.img) meal_create(parent);
     pip_panel_close();
     lv_obj_move_foreground(ml.img);
-    ml.on = true, ml.t = 0, ml.bites = 0, ml.kick = 0, ml.x0 = ml.x = x, ml.y0 = ml.y = y;
+    for (int i = 0; i < 2; i++) lv_obj_move_foreground(ml.glove[i]), lv_obj_set_style_opa(ml.glove[i], LV_OPA_COVER, 0);
+    for (int i = 0; i < 2; i++) lv_obj_remove_flag(ml.glove[i], LV_OBJ_FLAG_HIDDEN);
+    ml.on = true, ml.t = 0, ml.bites = 0, ml.kick = 0, ml.chew = 0, ml.gone = -1, ml.thanks = 0, ml.hops = 0;
+    ml.x0 = ml.x = x, ml.y0 = ml.y = y;
+    lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
     meal_draw();
     lv_obj_set_pos(ml.img, (int32_t)x - COOKIE / 2, (int32_t)y - COOKIE / 2);
     lv_obj_remove_flag(ml.img, LV_OBJ_FLAG_HIDDEN);
     light_up();
+    float hunger = s.pet.food;
     ml.result = pet_event(&s.pet, PET_FEED);
+    ml.grateful = ml.result == PIP_CONTENT && hunger < pet_tune.grateful;
     if (ml.result == PIP_DISGUSTED) react(PIP_DISGUSTED, 2.5f, "enough"); /* fed again while stuffed: he turns away */
     else react(PIP_AMAZED, MEAL_ARRIVE + 0.3f, "food");                   /* "oh!?" eyes wide at what is coming */
 }
@@ -732,23 +783,80 @@ static void bite(void)
         meal_draw();
         const float *b = BITES[ml.bites - 1][0];
         crumbs(5, ml.x + b[0] * k, ml.y + b[1] * k);
-    } else { /* the last of it, in one go */
+    } else { /* the last of it, in one go: the gloves are left holding nothing */
         lv_obj_add_flag(ml.img, LV_OBJ_FLAG_HIDDEN);
         crumbs(10, ml.x, ml.y - 10);
+        ml.gone = 0;
     }
     react(PIP_CONTENT, 1.5f, "yum"); /* happy squinting eyes while he chews */
-    say(VOICE_NOM);
+    say(VOICE_CRUNCH);               /* crunch, and the chewing after it */
+    ml.chew = CHEW_AFTER;
     blink();
     s.squash.v += 5.5f;     /* chomp: the eyes squash and spring back */
     s.head_pitch.v += 1.6f; /* and he dips into it */
     ml.kick = 1;
 }
 
+static void thanks_start(void)
+{
+    ml.thanks = THANKS_S, ml.hops = 0;
+    react(PIP_LOVE, THANKS_S, "thanks"); /* heart eyes, a blush */
+    say(VOICE_LOVE);
+    hearts(5);
+    lv_obj_set_style_text_font(ml.note, th->body, 0); /* the theme's font: it has the Cyrillic */
+    lv_obj_set_style_text_color(ml.note, lv_color_hex(0xFF8FB1), 0);
+    lv_label_set_text(ml.note, "спасибо!");
+    lv_obj_move_foreground(ml.note);
+    lv_obj_remove_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void thanks_tick(float dt)
+{
+    if (ml.thanks <= 0) return;
+    float age = THANKS_S - ml.thanks;
+    ml.thanks -= dt;
+    if (ml.hops < 3 && age >= ml.hops * 0.42f) s.squash.v -= 6.5f, ml.hops++; /* three happy hops */
+    if (age < 1.6f && (int)lv_rand(0, 99) < (int)(dt * 600)) hearts(1);        /* and hearts keep coming a while */
+    float u = fminf(1, age / 0.25f) * fminf(1, ml.thanks / 0.5f);
+    lv_obj_set_style_opa(ml.note, (lv_opa_t)(fmaxf(0, u) * 255), 0);
+    lv_obj_align(ml.note, LV_ALIGN_TOP_MID, 0, 62 + (int)(sinf(age * 6) * 4) - (int)(age * 6));
+    if (ml.thanks <= 0 || s.dark) ml.thanks = 0, lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* the gloves follow the cookie, squeeze it when he bites; once they hold nothing (or he refuses) they drift apart and off */
+static void gloves_tick(float dt)
+{
+    if (!ml.glove[0] || lv_obj_has_flag(ml.glove[0], LV_OBJ_FLAG_HIDDEN)) return;
+    float off = GLOVE_OFF - ml.kick * 5, dy = GLOVE_DY, opa = 1;
+    if (ml.gone >= 0) {
+        float u = (ml.gone += dt) / GLOVES_GO, w = fmaxf(0, u - 0.35f); /* a beat holding nothing, then away */
+        off += w * w * 260, dy += w * 120, opa = 1 - fminf(1, w * 1.6f);
+        if (u >= 1.5f) {
+            for (int i = 0; i < 2; i++) lv_obj_add_flag(ml.glove[i], LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
+    }
+    float gy = ml.gone >= 0 && ml.result == PIP_DISGUSTED ? MEAL_Y : ml.y; /* refused: they let it drop and stay put */
+    for (int i = 0; i < 2; i++) {
+        float side = i ? 1 : -1;
+        float gx = ml.gone >= 0 ? SCR / 2 : ml.x;
+        lv_obj_set_pos(ml.glove[i], (int32_t)(gx + side * off) - GLOVE / 2, (int32_t)(gy + dy) - GLOVE / 2);
+        lv_obj_set_style_opa(ml.glove[i], (lv_opa_t)(opa * 255), 0);
+    }
+}
+
 static void meal_tick(float dt)
 {
+    if (!ml.img) return;
     for (int i = 0; i < N_CRUMBS; i++) /* crumbs fall */
         if (ml.crumbs[i].life > 0) ml.crumbs[i].vy += 900 * dt;
     animate(ml.crumbs, N_CRUMBS, dt);
+    for (int i = 0; i < N_HEARTS; i++) /* hearts rise, slowing */
+        if (ml.hearts[i].life > 0) ml.hearts[i].vy *= 1 - dt * 0.8f, ml.hearts[i].x += sinf(s.t * 5 + i) * 18 * dt;
+    animate(ml.hearts, N_HEARTS, dt);
+    thanks_tick(dt);
+    gloves_tick(dt);
+    if (ml.chew > 0 && (ml.chew -= dt) <= 0) say(VOICE_NOM);
     if (!ml.on) return;
     float t = ml.t += dt;
     if (t < MEAL_ARRIVE) { /* in on an arc, overshooting a little */
@@ -756,7 +864,7 @@ static void meal_tick(float dt)
         ml.x = ml.x0 + (SCR / 2 - ml.x0) * e;
         ml.y = ml.y0 + (MEAL_Y - ml.y0) * e - sinf(u * 3.14159f) * 40;
     } else if (ml.result == PIP_DISGUSTED) { /* refused: it slides off and drops */
-        if (ml.vy == 0) ml.vx = frand(-60, 60), ml.vy = -120;
+        if (ml.vy == 0) ml.vx = frand(-60, 60), ml.vy = -120, ml.gone = 0; /* the gloves let go */
         ml.vy += 900 * dt, ml.x += ml.vx * dt, ml.y += ml.vy * dt;
         if (ml.y > SCR + COOKIE) lv_obj_add_flag(ml.img, LV_OBJ_FLAG_HIDDEN), ml.on = false, ml.vy = 0;
     } else {
@@ -768,6 +876,7 @@ static void meal_tick(float dt)
         if (ml.bites >= MEAL_BITES && t > MEAL_ARRIVE + 0.15f + (MEAL_BITES - 1) * BITE_EVERY + 0.6f) { /* swallowed */
             ml.on = false;
             if (ml.result == PIP_NAUSEOUS) react(PIP_NAUSEOUS, 3.0f, "too full"); /* and a burp */
+            else if (ml.grateful) thanks_start();                                 /* hungry, and fed: thank you! */
             else react(PIP_CONTENT, 2.5f, "yum"), say(VOICE_HAPPY), s.squash.v -= 3;
         }
     }

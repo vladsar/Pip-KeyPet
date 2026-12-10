@@ -2,6 +2,7 @@
 #include "doodle.h"
 #include "phone.h"
 #include "pip.h"
+#include "shade.h"
 #include "theme.h"
 #include "voice.h"
 #include <math.h>
@@ -622,6 +623,11 @@ static void back_to_menu(void)
 
 /* ---------- navigation ---------- */
 
+void shell_back(void)
+{
+    if (sh.open >= 0 && !apps[sh.open].vertical && lv_screen_active() == sh.app_scr) back_to_menu();
+}
+
 bool shell_open(const char *id)
 {
     for (int i = 0; i < app_total; i++)
@@ -683,6 +689,7 @@ void shell_button(int id)
     bool dark = !pip_display_on();
     pip_seen();
     if (dark) return; /* the press that wakes the screen does nothing else */
+    if (shade_close()) return;    /* the pulled-down shade rolls up first */
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     lv_obj_t *now = lv_screen_active();
     if (now == sh.pip_scr) {
@@ -818,4 +825,5 @@ void shell_create(void)
     sh.glide = lv_timer_create(hex_glide, 16, NULL);
     restyle_menu();
     apps_init();
+    shade_create(); /* the pull from the top edge, over everything */
 }

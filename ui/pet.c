@@ -47,7 +47,7 @@ pet_tune_t pet_tune = {
     .flood_n = 3, .flood_s = 10,
     .furious = 5, .rage = 8, .swear = 11,
     .meet_like = 50, .meet_shy = 0.3f, .meet_wary = 0.5f, .meet_rude = 2,
-    .full_line = 0.85f, .disgust_s = 120, .play_tired = 0.15f, .play_bored = 0.3f,
+    .full_line = 0.85f, .disgust_s = 120, .cookie = 0.12f, .grateful = 0.55f, .play_tired = 0.15f, .play_bored = 0.3f,
     .rewake_min = 5,
 };
 
@@ -61,7 +61,7 @@ const pet_knob_t pet_knobs[] = {
     K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300),
     K(loud_db, 50, 110), K(loud_jump, 5, 50), K(shock_db, 60, 120), K(flood_n, 2, 8), K(flood_s, 5, 120),
     K(furious, 2, 20), K(rage, 3, 25), K(swear, 4, 30), K(meet_like, -50, 150), K(meet_shy, 0, 1), K(meet_wary, 0, 1), K(meet_rude, 0, 6),
-    K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
+    K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(cookie, 0.02f, 0.6f), K(grateful, 0, 1), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
 };
 #undef K
 const int pet_knob_count = sizeof pet_knobs / sizeof pet_knobs[0];
@@ -153,7 +153,7 @@ int pet_event(pet_t *p, int ev)
     switch (ev) {
     case PET_FEED: {
         bool stuffed = p->food > k->full_line, again = stuffed && p->stuffed_at && p->last - p->stuffed_at < (int64_t)k->disgust_s;
-        p->food = clamp01(p->food + 0.4f), p->fun = clamp01(p->fun + 0.05f);
+        p->food = clamp01(p->food + k->cookie), p->fun = clamp01(p->fun + 0.05f); /* a cookie: a few before he is full */
         if (stuffed) p->stuffed_at = p->last;
         return again ? PIP_DISGUSTED : stuffed ? PIP_NAUSEOUS : PIP_CONTENT;
     }

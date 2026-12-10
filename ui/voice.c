@@ -112,6 +112,11 @@ static void compose(phrase_t *p, int sound)
     case VOICE_TICK: /* not Pip: a short dry click, like a picker wheel's detent */
         add(p, (syl_t){.f0 = 2600, .f1 = 1800, .dur = .014f, .bright = 2, .open = 1, .noise = .6f, .wave = 2, .amp = .5f});
         break;
+    case VOICE_CRUNCH: /* not a voice: a bite into something crisp, a few crackles close together */
+        for (int i = 0, n = 4 + (int)rnd(0, 3); i < n; i++)
+            add(p, (syl_t){.f0 = rnd(1500, 2400), .f1 = rnd(900, 1500), .dur = rnd(.018f, .035f), .gap = rnd(.008f, .03f), .bright = 1.4f,
+                           .open = 1, .noise = 2.2f, .wave = 1, .rough = .4f, .amp = rnd(.8f, 1)});
+        break;
     case VOICE_HMPH:
         add(p, (syl_t){.f0 = base * .5f, .f1 = base * .35f, .dur = .22f, .rough = .5f, .bright = 3, .open = 1.2f, .noise = .25f, .wave = 1});
         break;
@@ -127,7 +132,7 @@ bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 const char *voice_name(int sound)
 {
     static const char *const names[VOICE_COUNT] = {"poke", "happy", "sad", "growl", "oh", "love", "purr", "nom",
-                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick"};
+                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "crunch"};
     return sound >= 0 && sound < VOICE_COUNT ? names[sound] : "";
 }
 
