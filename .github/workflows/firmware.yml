@@ -37,6 +37,12 @@ jobs:
           cp /tmp/full.yml main/idf_component.yml
           rm -f sdkconfig
           idf.py -B build-release build
+      - name: Память по компонентам (для отладки, в лог)
+        shell: bash
+        continue-on-error: true
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware && idf.py -B build-release size-components 2>&1 | head -45
       - name: Упаковка для панели (tools/release.sh)
         shell: bash
         run: |
