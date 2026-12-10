@@ -99,7 +99,10 @@ VOICE_GIGGLE and hops, then "hehe". `pip_action(PIP_ACT_FEED)` (the care app, pi
 The panel's third button is the **parrot** (Повторюшка, `ui/parrot.c` + `parrot_*` in pip.c): a mode of his face with a
 cross at the top (a side button, the dark, an app or 90 s of quiet end it too, `pip_mode_close()`); the mic task feeds
 `parrot_feed()`, which records one phrase (starts on a voice with a 250 ms pre-roll, ends on 0.7 s of quiet, ≤5 s) and
-plays it back through `voice_play_pcm()` 1.55× faster (higher), gained up; he bounces to `voice_pcm_level()`. The mic is
+plays it back through `voice_play_pcm()` 1.55× faster (higher), made loud first (`loud()`: DC out, pauses gated, peak to
+full scale up to ×60, a soft compressor; the mics give a voice only a few hundred of 32768); he bounces to
+`voice_pcm_level()`. No sound of his own while it is on (`say()` is silent: `react()` chirps on every new reaction, the
+mic heard it as a phrase and parroted it back forever), and the mic is deaf while `voice_busy()` and 0.6 s after. The mic is
 on for it whatever the switches say; «Привет», breath and bangs are not listened for meanwhile. pipsim `v[secs]` feeds a
 made-up phrase, status `parrot=` 0 off, 1 listening, 2 recording, 3 playing.
 **Bedtime** (`nt`, `night_*`): `pip_palm()` tucks him in - a blanket comes up, eyes shut, z's, «Спокойной ночи!» -
