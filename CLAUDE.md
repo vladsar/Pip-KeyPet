@@ -100,8 +100,8 @@ renders black and prints `display=0`); turning it over or any button wakes it (t
 
 **Aquarium** (`ui/aquarium.c`, menu row 3): a painted scene (RGB565), three fish (ARGB, facing right, nearest first)
 at three depths: sizes, speed and a fade into the water blue make the depth, the far ones drawn behind; the tail wave is
-warped into 4 frames per side and a turn squeezes the fish edge-on (`frame()`), all drawn at the first opening and kept
-(~1.4 MB PSRAM); bubbles from an airstone, plants in front (`aqua_front`, RGB565A8, optional); a tap drops flakes the fish
+warped into 4 frames per side and a turn squeezes the fish edge-on (`frame()`), drawn at every opening and freed on closing
+(~1.4 MB PSRAM, which «Привет»'s model needs back); bubbles from an airstone, plants in front (`aqua_front`, RGB565A8, optional); a tap drops flakes the fish
 chase. New pictures: replace assets/art/aqua/*.png, run tools/aqua2c.py.
 
 **«Привет» and the palm** (firmware only; the sims have `h` and `w`): firmware/main/hello.c runs ESP-SR's English
@@ -113,7 +113,11 @@ it listens it runs above the face worker (a recogniser that falls behind drops a
 (also in the 5 s log while the mic is on), `hello thr 0.3` sets the threshold;
 «привет» is several English spellings of command 1 → `pip_hello()` (PIP_HAPPY "hello", no sound, «Привет!» caption).
 main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
-is no touch. Partitions: two 6 MB app slots, storage, `model` 4 MB at the end.
+is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
+Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
+short): hello.c loads it only with enough free (HELLO_*_NEED), while Pip is on screen and listening, and frees it
+before any app opens (`shell_on_open(hello_release)`); the data cache is 32 KB for the same internal RAM. Anything that
+keeps big PSRAM buffers across app closings (the dice cup, clock cards…) eats into the model's room.
 
 **Shade** (`ui/shade.c`, on `lv_layer_top()`): a strip along the top rim (hidden on the menu and while dark) catches
 pulls: pull ≥34 px and hold 1 s → the battery peek; two pulls within 1.2 s, holding the second 0.45 s → the shade
