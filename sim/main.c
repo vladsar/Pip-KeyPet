@@ -27,6 +27,9 @@
                  E<0|1>         energy saving off/on
                  h              someone says «Привет» (the board recognises it, firmware/main/hello.c)
                  r              he asks for food now (he does it himself when hungry, about every 2.5 min)
+                 v[secs]        a made-up phrase into the parrot's mic (default 0.8 s): with the parrot on he says it back
+                 j / j1         the math game: tap the right answer / a wrong one
+                 q[dirt]        muddy (default 1 = all over; walks do it): rub the spots off
                  x              someone says «Руки вверх!» or «пиу-пиу» (the board recognises it): hands up, shaking
                  w              a palm covers the screen (the board: several contacts held, main.c touch_read)
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
@@ -39,6 +42,8 @@
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
+#include "parrot.h"
+#include "mathgame.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,6 +144,9 @@ static void run_event(const char *ev)
     else if (ev[0] == 'h') pip_hello();
     else if (ev[0] == 'r') pip_beg();
     else if (ev[0] == 'x') pip_hands_up();
+    else if (ev[0] == 'q') pip_dirty(ev[1] ? (float)atof(ev + 1) : 1.0f);
+    else if (ev[0] == 'j') math_tap(ev[1] != '1');
+    else if (ev[0] == 'v') pip_parrot_fake_voice(ev[1] ? (float)atof(ev + 1) : 0.8f);
     else if (ev[0] == 'w') pip_palm();
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
     else if (ev[0] == 'R') pet_rare_now(pip_pet(), pip_find_mood(ev + 1));
@@ -252,13 +260,13 @@ int main(int argc, char **argv)
     pip_info_t in;
     pip_get_info(&in);
     printf("%s: %d frames, UI work %.2f ms/frame on this Mac\n", out, frames + 1, busy * 1000 / (frames + 1));
-    printf("pet: hour=%d food=%.2f energy=%.2f fun=%.2f love=%.2f walk=%.2f day_mood=%.2f\n", in.hour, in.food, in.energy,
-           in.fun, in.love, in.walk, in.day_mood);
+    printf("pet: hour=%d food=%.2f energy=%.2f fun=%.2f love=%.2f walk=%.2f dirt=%.2f day_mood=%.2f\n", in.hour, in.food, in.energy,
+           in.fun, in.love, in.walk, ((const pet_t *)pip_pet())->dirt, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s parrot=%d dirt=%.2f math=%d/%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), fake_host_report());
+           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), parrot_state(), ((const pet_t *)pip_pet())->dirt, math_passed(), math_screen(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }
