@@ -56,4 +56,9 @@ jobs:
           git add docs/firmware/firmware.js
           git diff --cached --quiet && exit 0
           git commit -m "Прошивка для панели: сборка ${GITHUB_SHA::7}"
-          git push
+          # пока шла сборка, в main мог прийти ещё коммит: встать поверх него и толкнуть снова
+          for i in 1 2 3; do
+            git push && exit 0
+            git fetch --deepen=50 origin main && git rebase origin/main || exit 1
+          done
+          exit 1
