@@ -1,9 +1,10 @@
-# 32 MB flash: two 6 MB app slots, the files (faces, sounds, logs), and ESP-SR's speech model at the end
+# 32 MB flash, but the cache (mmap) reaches only the first 16 MB in QIO mode: the speech model, which ESP-SR maps,
+# has to sit below 16 MB. No OTA in use, so the second app slot's place holds the model. Reads/writes through
+# esp_partition_* (storage: mood history, battery log) work across all 32 MB.
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x6000
 otadata,  data, ota,     0xf000,   0x2000
 phy_init, data, phy,     0x11000,  0x1000
 ota_0,    app,  ota_0,   0x20000,  6M
-ota_1,    app,  ota_1,   ,         6M
-storage,  data, spiffs,  ,         0x9E0000
-model,    data, spiffs,  ,         4M
+model,    data, spiffs,  0x620000, 6M
+storage,  data, spiffs,  0xC20000, 0x9E0000
