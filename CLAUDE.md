@@ -82,11 +82,17 @@ down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `pip.c`), battery,
 games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `pip_feature()` switches inputs off.
 Hold the face still for 0.65 s: the **action panel** (`acts[]` in pip.c: one line = one more round button,
 `pip_panel_close/shown`, a side button or a tap outside closes it, pipsim status `panel=`); the face rises (`s.lift`) to
-make room. Feeding is a scene, `meal_*`: two empty white gloves (`glove_art`, one picture mirrored) bring a cookie (`doodle_cookie`, bites
-cut out of it), three bites and the rest with crumbs, each a VOICE_CRUNCH, chewing (VOICE_NOM) and a chomp (squash, a
-dip, a blink); then the gloves drift off and he is content, too full, or - hungry before it (food under
-`pet_tune.grateful`) - grateful: PIP_LOVE "thanks", hearts (`doodle_heart`), hops and «спасибо!». A cookie is
-`pet_tune.cookie` of food, so it takes a few to fill him. `pip_action(PIP_ACT_FEED)` (the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
+make room. Feeding is a scene, `meal_*`: two empty white gloves (`glove_art`, one picture mirrored) bring a food (`doodle_food`:
+FOOD_* cookie, strawberry, watermelon, donut, apple, juice; bites cut out of it), three bites and the rest with crumbs or
+drops, each with its food's sound (`FOODS[]` in pip.c: crunch, squish, munch; the juice is sipped, VOICE_SLURP, and the
+empty glass leaves with the gloves), chewing (VOICE_NOM) and a chomp (squash, a dip, a blink); then he is content, too
+full, or - hungry before it (food under `pet_tune.grateful`) - grateful: PIP_LOVE "thanks", hearts (`doodle_heart`),
+hops and «спасибо!». A portion is `pet_tune.cookie` of food, so it takes a few to fill him. The panel offers a random
+food each time it opens (`food_pick`: not the last eaten nor the last offered; `pip_food(n)` forces one, pipsim `f<n>`,
+`F<n>`; status `food=`). Hunger is quick on purpose (FOOD_AWAKE 0.25/h) and every sleep of the screen (≥2 s) or power
+cycle leaves room for a snack: `pet_peckish` caps food at `pet_tune.wake_food`. The panel's second button tickles:
+`tickle_*`, a feather (`doodle_feather`) brushes under his eyes, PET_TICKLE → PIP_GIGGLE (appended mood) with
+VOICE_GIGGLE and hops, then "hehe". `pip_action(PIP_ACT_FEED)` (the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
