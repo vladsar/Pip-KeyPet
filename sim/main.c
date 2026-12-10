@@ -13,7 +13,7 @@
                  T<hours>       jump the wall clock (the run starts at 2026-10-10 12:00 UTC)
                  F[n] / G       feed (F<n>: that food from now on, 0 cookie .. 5 juice) / play
                  f<n>           the food the panel offers from now on, without feeding; f-1: a surprise each time
-                 o<app>         open an app (clock, care, qr, timer, torch, ball, notify, music, camera)
+                 o<app>         open an app (care, clock, aquarium, qr, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  Y              next menu style (honeycomb, carousel, list)
                  H<n>           theme: 0 Тишина, 1 Приборка, 2 Apple, 3 Диагностика
@@ -25,6 +25,8 @@
                  g<gx>,<gy>,<gz> gyroscope, deg/s, device axes, held until changed
                  Z              "Обновление" on top: the panel is about to flash
                  E<0|1>         energy saving off/on
+                 h              someone says «Привет» (the board recognises it, firmware/main/hello.c)
+                 w              a palm covers the screen (the board: several contacts held, main.c touch_read)
    .png saves the last frame. Prints pip's status at the end. --wav out.wav also records Pip's voice (16 kHz mono). */
 #include "fakephone.h"
 #include "mic.h"
@@ -132,6 +134,8 @@ static void run_event(const char *ev)
         if (ev[1]) pip_food(atoi(ev + 1));
         pip_action(PIP_ACT_FEED);
     } else if (ev[0] == 'f') pip_food(atoi(ev + 1));
+    else if (ev[0] == 'h') pip_hello();
+    else if (ev[0] == 'w') pip_palm();
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
     else if (ev[0] == 'R') pet_rare_now(pip_pet(), pip_find_mood(ev + 1));
     else if (ev[0] == 'K' && strchr(ev, '=')) {
