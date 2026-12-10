@@ -232,7 +232,9 @@ static int mood_voice(int mood)
 #define ECO_FRAME_MS 50 /* energy saving: at most 20 frames a second (the face is most of the battery after the panel) */
 void pip_eco(bool on) { s.eco = on; }
 bool pip_eco_on(void) { return s.eco; }
-bool pip_mic_wanted(void) { return HEARS(PIP_F_BLOW) || HEARS(PIP_F_NOISE); }
+/* the mic only while the screen is lit: an open mic keeps the I2S, the codecs and the amplifier on and the chip out of
+   light sleep (a night like that emptied the battery in 6 h); dark, nobody sees him jump at a bang anyway */
+bool pip_mic_wanted(void) { return !s.dark && (HEARS(PIP_F_BLOW) || HEARS(PIP_F_NOISE)); }
 void pip_feature(int f, bool on) { s.feat_off = on ? s.feat_off & ~(1u << f) : s.feat_off | 1u << f; }
 bool pip_feature_on(int f) { return FEAT(f); }
 void *pip_pet(void) { return &s.pet; }
