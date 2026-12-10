@@ -38,3 +38,9 @@ bool voice_busy(void);
 /* Fill n mono 16-bit samples (silence when idle); returns true if anything was audible. */
 bool voice_render(int16_t *out, int n);
 const char *voice_name(int sound);
+/* recorded speech played back (the parrot): `speed` > 1 is higher and quicker, a squeaky little voice; `gain` lifts the
+   quiet mics. Replaces any chirp; voice_busy() while it plays. The buffer must stay until it ends. */
+void voice_play_pcm(const int16_t *pcm, int n, float speed, float gain);
+void voice_pcm_stop(void);
+bool voice_pcm_playing(void);
+float voice_pcm_level(void); /* 0..1, how loud it is right now: he bounces to it */

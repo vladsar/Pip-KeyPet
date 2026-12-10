@@ -422,6 +422,13 @@ static float glyph(int icon, float x, float y)
         d = fmaxf(d, -(hypotf(x - 16, y + 3) - 4.5f));                                    /* the eye */
         return fminf(d, ring(x - 30, y + 32, 6, 2.6f));                                   /* a bubble */
     }
+    case ICON_MATH: { /* plus, minus, times and equals in a two by two */
+        float plus = fminf(box(x + 20, y + 20, 13, 3.5f, 2), box(x + 20, y + 20, 3.5f, 13, 2));
+        float minus = box(x - 20, y + 20, 13, 3.5f, 2);                                                       /* (y down) */
+        float times = fminf(segment(x, y, -29, 11, -11, 29, 3.5f), segment(x, y, -29, 29, -11, 11, 3.5f));
+        float eq = fminf(box(x - 20, y - 14, 13, 3.2f, 2), box(x - 20, y - 26, 13, 3.2f, 2));
+        return fminf(fminf(plus, minus), fminf(times, eq));
+    }
     case ICON_NOISE: { /* a sound wave as five level bars */
         static const float hs[5] = {10, 22, 34, 24, 14};
         float d = 1e9f;

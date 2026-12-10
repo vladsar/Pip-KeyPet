@@ -35,6 +35,8 @@ typedef struct {
     float stride;             /* recent steps, fading in half a minute: walking now */
     float unseen;             /* hours awake since anyone touched him */
     int64_t after_until, rare_at, hold_since, charge_since, woke_at, stuffed_at;
+    float dirt;               /* 0 clean .. 1 muddy all over: walks (steps) and time make it, a bath (rubbing) takes it.
+                                 Last: a state saved before it was added reads back with it 0 */
 } pet_t;
 _Static_assert(sizeof(pet_t) <= 256, "the firmware reads it back into a 256-byte buffer (main.c pet_load)");
 

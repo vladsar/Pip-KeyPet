@@ -57,6 +57,10 @@ void pip_imu(float ax, float ay, float az, float dt); /* accelerometer in g, dev
 void pip_button(int id);                          /* short press of a side button */
 void pip_meet(void);
 void pip_beg(void);                               /* he asks for food now (he does it himself when hungry): a bubble with a food, tap it to feed him */
+bool pip_mode_close(void);                        /* ends the parrot mode (a side button, the cross); false if it was not on */
+bool pip_parrot_on(void);
+void pip_parrot_fake_voice(float secs);            /* the sims have no mic: a made-up phrase into the parrot (pipsim v) */
+void pip_dirty(float dirt);                        /* 0 clean .. 1 muddy (walks make him so; rubbing washes it off): pipsim q */
 void pip_hands_up(void);                          /* «Руки вверх!» / «пиу-пиу» was heard: both hands up, shaking with fright, 3.6 s (no sound) */
 void pip_hello(void);                             /* «Привет» was heard: he is glad and says it back over his eyes (no sound) */
 void pip_palm(void);                              /* a palm covers the screen: it goes dark at once */                              /* hand him to someone: he decides if he likes them */

@@ -24,6 +24,11 @@ void shell_on_settings(int (*bright_get)(void), void (*bright_set)(int pct), voi
 /* called (in the UI task) right before an app opens: the firmware frees «Привет»'s speech model there, so the app gets
    the PSRAM it held; nothing in the simulators */
 void shell_on_open(void (*before_open)(void));
+/* little blobs the apps keep across restarts (the board: NVS); without them (the sims) nothing is kept.
+   load: true and *n = the size read; save: may write flash, so not every frame */
+void shell_on_store(bool (*load)(const char *key, void *buf, size_t *n), void (*save)(const char *key, const void *buf, size_t n));
+bool shell_load(const char *key, void *buf, size_t *n);
+void shell_save(const char *key, const void *buf, size_t n);
 
 /* ---------- for the apps ---------- */
 typedef struct {

@@ -7,7 +7,9 @@
 #include "art.h"
 #include "doodle.h"
 #include "pet.h"
+#include <stddef.h>
 #include "voice.h"
+#include "parrot.h"
 #include <math.h>
 #include <string.h>
 
@@ -241,7 +243,7 @@ void pip_eco(bool on) { s.eco = on; }
 bool pip_eco_on(void) { return s.eco; }
 /* the mic only while the screen is lit: an open mic keeps the I2S, the codecs and the amplifier on and the chip out of
    light sleep (a night like that emptied the battery in 6 h); dark, nobody sees him jump at a bang anyway */
-bool pip_mic_wanted(void) { return !s.dark && (HEARS(PIP_F_BLOW) || HEARS(PIP_F_NOISE)); }
+bool pip_mic_wanted(void) { return !s.dark && (HEARS(PIP_F_BLOW) || HEARS(PIP_F_NOISE) || parrot_on()); }
 void pip_feature(int f, bool on) { s.feat_off = on ? s.feat_off & ~(1u << f) : s.feat_off | 1u << f; }
 bool pip_feature_on(int f) { return FEAT(f); }
 void *pip_pet(void) { return &s.pet; }
@@ -384,8 +386,9 @@ const void *pip_pet_state(size_t *size)
 bool pip_pet_restore(const void *data, size_t size)
 {
     const pet_t *p = data;
-    if (size != sizeof *p || p->version != PET_VERSION) return false;
-    s.pet = *p;
+    if (size > sizeof *p || size < offsetof(pet_t, dirt) || p->version != PET_VERSION) return false;
+    memset(&s.pet, 0, sizeof s.pet);
+    memcpy(&s.pet, p, size); /* saved by an older build: what was added since (at the end) starts at 0 */
     pet_peckish(&s.pet); /* switched off and on again: room for a snack */
     return true;
 }
@@ -562,6 +565,19 @@ static int food_pick(void);
 static void icon_food(uint32_t *px, int w, int h) { doodle_food(food_offered, px, w, h, NULL, 0, 1); } /* what he will get */
 static void tickle_start(float x, float y);
 static int beg_wants(void);
+static bool beg_on(void);
+static void parrot_enter(float x, float y);
+static void icon_parrot(uint32_t *px, int w, int h) /* a pink microphone */
+{
+    static uint8_t a8[64 * 64];
+    if (w > 64 || h > 64) return;
+    doodle_glyph(GLYPH_MIC, a8, w, w);
+    for (int i = 0; i < w * h; i++) {
+        float y = (float)(i / w) / h; /* pink at the top to violet below */
+        uint32_t r = (uint32_t)(255 - 60 * y), g = (uint32_t)(130 - 50 * y), b = (uint32_t)(220 + 30 * y);
+        px[i] = (uint32_t)a8[i] << 24 | r << 16 | g << 8 | b;
+    }
+}
 
 /* what the panel offers, a round button each: one line here is one more button */
 static const struct {
@@ -573,6 +589,7 @@ static const struct {
 } acts[] = {
     {"Покормить", icon_food, 0x2E241C, meal_start, true},
     {"Щекотать", doodle_feather, 0x2A2440, tickle_start, false},
+    {"Повторюшка", icon_parrot, 0x3A1E36, parrot_enter, false},
 };
 #define N_ACTS (int)(sizeof acts / sizeof acts[0])
 
@@ -1192,12 +1209,107 @@ static void power(float dt)
 }
 
 /* a palm over the screen: dark at once, as if left alone (it wakes as usual: a touch, a button, picking him up) */
+/* ---------- bedtime: a palm over him (or «спать» time and a palm) tucks him in - a blanket comes up, he closes his eyes,
+   «Спокойной ночи!» and little z's, then the screen goes dark. In the evening, or tired, he yawns now and then and asks
+   for it: «Спать хочу… Накрой меня ладошкой» ---------- */
+#define NIGHT_S 3.6f        /* the tucking-in, then dark */
+#define BLANKET_TOP 336     /* the blanket's edge, under his closed eyes */
+#define YAWN_EVERY 140.0f   /* ±40 s, while sleepy and looking at you */
+static struct {
+    lv_obj_t *root, *blanket, *z[3];
+    bool on;
+    float t, yawn_wait;
+} nt = {.yawn_wait = 25};
+
+static void night_build(void)
+{
+    lv_obj_t *parent = lv_obj_get_parent(s.canvas);
+    nt.root = lv_obj_create(parent);
+    lv_obj_remove_style_all(nt.root);
+    lv_obj_set_size(nt.root, SCR, SCR);
+    lv_obj_remove_flag(nt.root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(nt.root, LV_OBJ_FLAG_CLICKABLE);
+    nt.blanket = lv_obj_create(nt.root); /* a soft lilac blanket with white dots and a folded white edge */
+    lv_obj_remove_style_all(nt.blanket);
+    lv_obj_set_size(nt.blanket, SCR + 40, SCR - BLANKET_TOP + 40);
+    lv_obj_set_style_radius(nt.blanket, 46, 0);
+    lv_obj_set_style_bg_opa(nt.blanket, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(nt.blanket, lv_color_hex(0x7A6FD0), 0);
+    lv_obj_set_style_border_side(nt.blanket, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(nt.blanket, 14, 0);
+    lv_obj_set_style_border_color(nt.blanket, lv_color_hex(0xF2F0FF), 0);
+    lv_obj_set_style_border_opa(nt.blanket, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(nt.blanket, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(nt.blanket, LV_OBJ_FLAG_CLICKABLE);
+    static const int dots[][2] = {{70, 50}, {150, 90}, {240, 46}, {330, 84}, {410, 52}, {110, 140}, {200, 150}, {300, 140}, {380, 130}};
+    for (unsigned i = 0; i < sizeof dots / sizeof dots[0]; i++) {
+        lv_obj_t *d = lv_obj_create(nt.blanket);
+        lv_obj_remove_style_all(d);
+        lv_obj_set_size(d, 12, 12);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_70, 0);
+        lv_obj_set_style_bg_color(d, lv_color_hex(0xE8E4FF), 0);
+        lv_obj_set_pos(d, dots[i][0], dots[i][1]);
+        lv_obj_remove_flag(d, LV_OBJ_FLAG_CLICKABLE);
+    }
+    for (int i = 0; i < 3; i++) {
+        nt.z[i] = lv_label_create(nt.root);
+        lv_label_set_text(nt.z[i], "z");
+        lv_obj_set_style_text_color(nt.z[i], lv_color_hex(0xC8C0FF), 0);
+        lv_obj_set_style_text_font(nt.z[i], th->body, 0);
+    }
+}
+
 void pip_palm(void)
 {
-    if (s.dark) return;
+    if (s.dark || nt.on) return;
     pip_panel_close();
-    s.dark = true, pw.dozed = true, pw.dim = false;
-    memcpy(pw.g, pw.lp, sizeof pw.g);
+    pip_mode_close();
+    if (ml.on || tk.on) { /* in the middle of something: just dark, as before */
+        s.dark = true, pw.dozed = true, pw.dim = false;
+        memcpy(pw.g, pw.lp, sizeof pw.g);
+        return;
+    }
+    if (!nt.root) night_build();
+    lv_obj_move_foreground(nt.root);
+    lv_obj_remove_flag(nt.root, LV_OBJ_FLAG_HIDDEN);
+    nt.on = true, nt.t = 0;
+    light_up();
+    react(PIP_ASLEEP, NIGHT_S + 1, "goodnight");
+    say(VOICE_YAWN);
+    caption("Спокойной\nночи!", 0xC8C0FF, NIGHT_S);
+}
+
+static void night_tick(float dt)
+{
+    if (!nt.on) { /* sleepy and looking at you: a yawn and a hint, now and then */
+        bool here = !s.dark && lv_obj_get_screen(s.canvas) == lv_screen_active();
+        int h = pet_hour(s.pet.last, s.tz);
+        bool sleepy = h >= 21 || h < 6 || s.pet.energy < 0.25f;
+        bool free = here && !pnl.root && !ml.on && !tk.on && !wv.on && !beg_on() && !parrot_on() && !s.pet.asleep && !s.touching;
+        if (free && sleepy && (nt.yawn_wait -= dt) <= 0) {
+            nt.yawn_wait = YAWN_EVERY + frand(-40, 40);
+            react(PIP_SLEEPY, 4, "yawn");
+            say(VOICE_YAWN);
+            s.squash.v += 2; /* a long stretch */
+            caption("Спать хочу…\nНакрой меня ладошкой", 0xC8C0FF, 4.5f);
+        }
+        return;
+    }
+    float t = nt.t += dt, in = fminf(1, t / 0.6f), e = 1 - (1 - in) * (1 - in);
+    lv_obj_set_pos(nt.blanket, -20, (int32_t)(BLANKET_TOP + (1 - e) * (SCR - BLANKET_TOP + 20)));
+    for (int i = 0; i < 3; i++) { /* z's drift up from under the blanket's corner, one after another */
+        float u = fmodf(t * 0.6f + i / 3.0f, 1);
+        lv_obj_set_pos(nt.z[i], (int32_t)(SCR / 2 + 110 + u * 50 + sinf(u * 6 + i) * 8), (int32_t)(BLANKET_TOP - 20 - u * 150));
+        lv_obj_set_style_opa(nt.z[i], (lv_opa_t)(sinf(u * 3.14159f) * 255 * (t > 0.6f)), 0);
+        lv_obj_set_style_transform_scale(nt.z[i], (int32_t)(180 + u * 200), 0);
+    }
+    if (t >= NIGHT_S) { /* asleep: the screen goes dark, as a palm always did */
+        nt.on = false;
+        lv_obj_add_flag(nt.root, LV_OBJ_FLAG_HIDDEN);
+        s.dark = true, pw.dozed = true, pw.dim = false;
+        memcpy(pw.g, pw.lp, sizeof pw.g);
+    }
 }
 
 /* «Руки вверх!» or «пиу-пиу» (the board's speech recognition): a fright - both hands up, palms out, shaking, eyes wide
@@ -1211,6 +1323,288 @@ void pip_hands_up(void)
     wv.on = true, wv.up = true, wv.t = 0;
     react(PIP_AFRAID, WAVE_IN + UP_S, "hands up");
     s.squash.v -= 6; /* a start */
+}
+
+/* ---------- the parrot (Повторюшка): a mode of his face. Say something and he says it back in a squeaky voice
+   (ui/parrot.c records, voice.c plays it faster); a cross at the top, a side button, the dark or leaving him ends it ---------- */
+#define PARROT_IDLE_S 90.0f /* nobody talks this long: the mode ends */
+#define CROSS 52
+static struct {
+    lv_obj_t *root, *cross, *text;
+    lv_draw_buf_t *cross_pic;
+    int last, said;
+    float idle, t;
+} pq;
+
+static void parrot_cross(lv_event_t *e) { (void)e; pip_mode_close(); }
+
+static void parrot_enter(float x, float y)
+{
+    (void)x, (void)y;
+    lv_obj_t *parent = lv_obj_get_parent(s.canvas);
+    if (!pq.root) {
+        pq.root = lv_obj_create(parent);
+        lv_obj_remove_style_all(pq.root);
+        lv_obj_set_size(pq.root, SCR, SCR);
+        lv_obj_remove_flag(pq.root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(pq.root, LV_OBJ_FLAG_CLICKABLE);
+        pq.cross_pic = lv_draw_buf_create(CROSS, CROSS, LV_COLOR_FORMAT_ARGB8888, 0);
+        if (pq.cross_pic) { /* a dark disc with a white cross, antialiased */
+            for (int py = 0; py < CROSS; py++)
+                for (int px = 0; px < CROSS; px++) {
+                    float cx = px + 0.5f - CROSS / 2.0f, cy = py + 0.5f - CROSS / 2.0f, r = sqrtf(cx * cx + cy * cy);
+                    float disc = fminf(1, fmaxf(0, CROSS / 2.0f - r)), arm = fminf(fabsf(cx - cy), fabsf(cx + cy)) * 0.7071f;
+                    float on = fminf(1, fmaxf(0, 2.2f - arm)) * (r < CROSS * 0.27f ? 1 : fmaxf(0, 1 - (r - CROSS * 0.27f)));
+                    uint32_t c = (uint32_t)(0x30 + on * 0xCF);
+                    ((uint32_t *)(pq.cross_pic->data + py * pq.cross_pic->header.stride))[px] = (uint32_t)(disc * 230) << 24 | c << 16 | c << 8 | c;
+                }
+        }
+        pq.cross = lv_image_create(pq.root);
+        lv_image_set_src(pq.cross, pq.cross_pic);
+        lv_obj_set_pos(pq.cross, SCR / 2 - CROSS / 2, 14);
+        lv_obj_add_flag(pq.cross, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(pq.cross, 14);
+        lv_obj_add_event_cb(pq.cross, parrot_cross, LV_EVENT_CLICKED, NULL);
+        pq.text = lv_label_create(pq.root);
+        lv_obj_set_width(pq.text, 340);
+        lv_label_set_long_mode(pq.text, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(pq.text, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(pq.text, lv_color_hex(0xFFB0E8), 0);
+        lv_obj_set_style_text_font(pq.text, th->body, 0);
+        lv_obj_set_pos(pq.text, SCR / 2 - 170, SCR - 118);
+    }
+    parrot_start();
+    if (!parrot_on()) return; /* no memory for the recording */
+    lv_label_set_text(pq.text, "Скажи что-нибудь,\nя повторю!");
+    lv_obj_move_foreground(pq.root);
+    lv_obj_remove_flag(pq.root, LV_OBJ_FLAG_HIDDEN);
+    pq.last = PARROT_LISTEN, pq.said = 0, pq.idle = 0, pq.t = 0;
+    react(PIP_CURIOUS, 1.5f, "parrot");
+    say(VOICE_HM);
+}
+
+bool pip_mode_close(void)
+{
+    if (!parrot_on() && !(pq.root && !lv_obj_has_flag(pq.root, LV_OBJ_FLAG_HIDDEN))) return false;
+    parrot_stop();
+    if (pq.root) lv_obj_add_flag(pq.root, LV_OBJ_FLAG_HIDDEN);
+    if (s.react_mood == PIP_CURIOUS || s.react_mood == PIP_HAPPY || s.react_mood == PIP_SURPRISED) s.react_left = 0;
+    return true;
+}
+
+bool pip_parrot_on(void) { return parrot_on(); }
+
+static void parrot_tick(float dt)
+{
+    if (!parrot_on()) return;
+    bool here = !s.dark && lv_obj_get_screen(s.canvas) == lv_screen_active();
+    if (!here || pnl.root || ml.on || tk.on || (pq.idle += dt) > PARROT_IDLE_S) { pip_mode_close(); return; }
+    pq.t += dt;
+    int st = parrot_state();
+    float lv = parrot_level();
+    if (st != pq.last) {
+        if (st == PARROT_REC) react(PIP_SURPRISED, 6, "parrot"), lv_label_set_text(pq.text, "Слушаю…");
+        else if (st == PARROT_PLAY) react(PIP_HAPPY, 8, "parrot"), lv_label_set_text(pq.text, "");
+        else if (st == PARROT_LISTEN) {
+            react(PIP_CURIOUS, 2, "parrot");
+            lv_label_set_text(pq.text, parrot_count() ? "Ещё!" : "Скажи что-нибудь,\nя повторю!");
+        }
+        pq.last = st, pq.idle = 0;
+    }
+    if (st != PARROT_LISTEN) pq.idle = 0, light_up(); /* a voice is activity: the screen stays on */
+    else if (pq.t > 0.5f) s.react_left = fmaxf(s.react_left, 0.5f); /* listening, ears up, for as long as it lasts */
+    if (st == PARROT_PLAY) { /* he "talks": bounces with his own voice */
+        s.squash.v -= lv * 9 * dt * 60 * 0.12f;
+        s.head_pitch.v -= lv * 0.6f;
+        s.glance_x = SCR / 2 + sinf(pq.t * 7) * 18, s.glance_y = SCR / 2, s.glance_left = 0.2f;
+    } else if (st == PARROT_REC) { /* listening hard: leans toward the sound */
+        s.squash.v += lv * 2;
+        s.glance_x = SCR / 2, s.glance_y = SCR / 2 + 30, s.glance_left = 0.2f;
+    }
+    lv_obj_set_style_opa(pq.cross, LV_OPA_COVER, 0);
+}
+
+/* the sims have no mic: a made-up voice, a few vowels' worth of a rising buzz, fed as if spoken (pipsim `v`) */
+void pip_parrot_fake_voice(float secs)
+{
+    static int16_t buf[320];
+    int n = (int)(secs * 16000 / 320);
+    float ph = 0;
+    for (int k = 0; k < n; k++) {
+        for (int i = 0; i < 320; i++) {
+            float t = (k * 320 + i) / 16000.0f, f = 180 + 60 * sinf(t * 5);
+            ph += f / 16000;
+            buf[i] = (int16_t)(4000 * sinf(6.2832f * ph) * (0.6f + 0.4f * sinf(t * 9)));
+        }
+        parrot_feed(buf, 320, 16000);
+    }
+    memset(buf, 0, sizeof buf);
+    for (int k = 0; k < 40; k++) parrot_feed(buf, 320, 16000); /* then quiet: the phrase ends */
+}
+
+/* ---------- the bath: walks (steps) and time get him muddy - brown spots on the glass over him; rub them with a finger
+   and they foam up in bubbles and come off; all gone: «Чистенький!» and a sparkle. The dirt is kept with the pet ---------- */
+#define N_MUD 10
+#define MUD_PX 72
+#define MUD_SHOW 0.12f      /* from this much dirt the spots show */
+#define RUB_PX 200.0f       /* finger travel over a spot that takes it off */
+#define N_BUBBLES 14
+static const int16_t mud_at[N_MUD][2] = {{126, 176}, {336, 152}, {232, 312}, {96, 292}, {372, 300},
+                                         {182, 104}, {296, 236}, {156, 384}, {318, 388}, {236, 190}};
+static struct {
+    lv_obj_t *root, *spot[N_MUD], *bub[N_BUBBLES];
+    lv_draw_buf_t *pic[2];
+    float clean[N_MUD], bub_t[N_BUBBLES], rub_path, giggle_t, told;
+    int shown, next_bub;
+} wash;
+
+static void mud_draw(lv_draw_buf_t *b, int k) /* a blob of mud: a few overlapping discs, darker in the middle */
+{
+    static const float blobs[2][5][3] = {{{.5f, .52f, .22f}, {.3f, .44f, .14f}, {.7f, .6f, .15f}, {.5f, .78f, .09f}, {.78f, .3f, .07f}},
+                                         {{.46f, .5f, .2f}, {.68f, .42f, .15f}, {.28f, .64f, .13f}, {.56f, .24f, .09f}, {.2f, .3f, .06f}}}; /* a splat and its drops */
+    for (int y = 0; y < MUD_PX; y++)
+        for (int x = 0; x < MUD_PX; x++) {
+            float u = (x + .5f) / MUD_PX, v = (y + .5f) / MUD_PX, in = 0;
+            for (int i = 0; i < 5; i++) {
+                float d = hypotf(u - blobs[k][i][0], v - blobs[k][i][1]) - blobs[k][i][2];
+                in = fmaxf(in, fminf(1, fmaxf(0, -d * MUD_PX / 1.5f)));
+            }
+            float c = hypotf(u - .5f, v - .5f);
+            uint32_t r = (uint32_t)(0x6A + c * 50), g = (uint32_t)(0x4A + c * 34), bl = (uint32_t)(0x2A + c * 16); /* wet and dark inside */
+            ((uint32_t *)(b->data + y * b->header.stride))[x] = (uint32_t)(in * 235) << 24 | r << 16 | g << 8 | bl;
+        }
+}
+
+static void wash_build(void)
+{
+    lv_obj_t *parent = lv_obj_get_parent(s.canvas);
+    wash.root = lv_obj_create(parent);
+    lv_obj_remove_style_all(wash.root);
+    lv_obj_set_size(wash.root, SCR, SCR);
+    lv_obj_remove_flag(wash.root, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(wash.root, LV_OBJ_FLAG_CLICKABLE); /* the finger goes through to him: rubbing is touching him */
+    for (int k = 0; k < 2; k++) {
+        wash.pic[k] = lv_draw_buf_create(MUD_PX, MUD_PX, LV_COLOR_FORMAT_ARGB8888, 0);
+        if (wash.pic[k]) mud_draw(wash.pic[k], k);
+    }
+    for (int i = 0; i < N_MUD; i++) {
+        lv_obj_t *o = wash.spot[i] = lv_image_create(wash.root);
+        lv_image_set_src(o, wash.pic[i % 2]);
+        lv_obj_set_pos(o, mud_at[i][0] - MUD_PX / 2, mud_at[i][1] - MUD_PX / 2);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+    for (int i = 0; i < N_BUBBLES; i++) { /* soap bubbles: a pale disc with a white rim */
+        lv_obj_t *o = wash.bub[i] = lv_obj_create(wash.root);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_40, 0);
+        lv_obj_set_style_bg_color(o, lv_color_hex(0xDDF4FF), 0);
+        lv_obj_set_style_border_width(o, 2, 0);
+        lv_obj_set_style_border_color(o, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_border_opa(o, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        wash.bub_t[i] = -1;
+    }
+}
+
+static void bubble(float x, float y, float size)
+{
+    int i = wash.next_bub = (wash.next_bub + 1) % N_BUBBLES;
+    lv_obj_t *o = wash.bub[i];
+    int d = (int)size;
+    lv_obj_set_size(o, d, d);
+    lv_obj_set_pos(o, (int32_t)x - d / 2, (int32_t)y - d / 2);
+    lv_obj_set_user_data(o, (void *)(intptr_t)((int)y << 16 | ((int)x & 0xFFFF)));
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    wash.bub_t[i] = 0;
+}
+
+static int mud_spots(void) /* how many spots this much dirt makes (none until MUD_SHOW, from scratch) */
+{
+    if (s.pet.dirt < (wash.shown ? 0.001f : MUD_SHOW)) return 0;
+    int n = (int)ceilf(s.pet.dirt * N_MUD - 1e-3f);
+    return n > N_MUD ? N_MUD : n;
+}
+
+static int mud_left(void)
+{
+    int u = 0;
+    for (int i = 0; i < wash.shown; i++) u += wash.clean[i] < 1;
+    return u;
+}
+
+/* a finger moving over him (touch_cb): when he is muddy it scrubs the spots it passes and lathers */
+static void wash_rub(float x, float y, float d)
+{
+    if (!wash.root || wash.shown == 0 || d <= 0 || ml.on || tk.on) return;
+    bool any = false;
+    for (int i = 0; i < wash.shown; i++) {
+        if (wash.clean[i] >= 1 || hypotf(x - mud_at[i][0], y - mud_at[i][1]) > 52) continue;
+        wash.clean[i] += d / RUB_PX, any = true;
+        if (wash.clean[i] >= 1) { /* this one is off: the dirt is what is left on him */
+            s.pet.dirt = (float)mud_left() / N_MUD;
+            for (int k = 0; k < 3; k++) bubble(mud_at[i][0] + frand(-20, 20), mud_at[i][1] + frand(-20, 20), frand(14, 26));
+        }
+    }
+    if (!any) return;
+    if ((wash.rub_path += d) > 16) wash.rub_path = 0, bubble(x + frand(-22, 22), y + frand(-22, 22), frand(10, 24));
+    if ((wash.giggle_t -= d / 300) <= 0) { /* it tickles */
+        wash.giggle_t = 1;
+        react(PIP_GIGGLE, 1.2f, "washing");
+        say(VOICE_GIGGLE);
+    }
+    bool all = true;
+    for (int i = 0; i < wash.shown; i++) all &= wash.clean[i] >= 1;
+    if (all) { /* clean! */
+        s.pet.dirt = 0;
+        for (int k = 0; k < 8; k++) bubble(frand(90, 376), frand(90, 376), frand(16, 34));
+        react(PIP_HAPPY, 2.5f, "clean");
+        say(VOICE_HAPPY);
+        s.squash.v -= 5;
+        caption("Чистенький!", 0xBFEFFF, 2.5f);
+    }
+}
+
+void pip_dirty(float dirt) { s.pet.dirt = dirt < 0 ? 0 : dirt > 1 ? 1 : dirt; }
+
+static void wash_tick(float dt)
+{
+    int want = mud_spots();
+    if (want > 0 && !wash.root) wash_build();
+    if (!wash.root) return;
+    if (want == 0) wash.shown = 0;
+    if (want > mud_left()) { /* new mud: spots scrubbed off come back first, then new ones */
+        while (mud_left() < want) {
+            int i = 0;
+            while (i < wash.shown && wash.clean[i] < 1) i++;
+            if (i < wash.shown) wash.clean[i] = 0;
+            else if (wash.shown < N_MUD) wash.clean[wash.shown++] = 0;
+            else break;
+        }
+        bool here = !s.dark && lv_obj_get_screen(s.canvas) == lv_screen_active();
+        if (here && wash.told <= 0 && !ml.on && !tk.on) {
+            caption("Испачкался!\nПотри меня\nпальчиком", 0xE8C9A0, 3.5f);
+            wash.told = 600; /* not again for ten minutes */
+        }
+    }
+    wash.told -= dt;
+    lv_obj_move_foreground(wash.root);
+    for (int i = 0; i < N_MUD; i++) {
+        bool on = i < wash.shown && wash.clean[i] < 1;
+        if (on) lv_obj_remove_flag(wash.spot[i], LV_OBJ_FLAG_HIDDEN), lv_obj_set_style_opa(wash.spot[i], (lv_opa_t)((1 - wash.clean[i] * 0.8f) * 255), 0);
+        else lv_obj_add_flag(wash.spot[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    for (int i = 0; i < N_BUBBLES; i++) { /* bubbles drift up, swell a little and pop */
+        if (wash.bub_t[i] < 0) continue;
+        float t = wash.bub_t[i] += dt;
+        if (t > 0.9f) { wash.bub_t[i] = -1, lv_obj_add_flag(wash.bub[i], LV_OBJ_FLAG_HIDDEN); continue; }
+        intptr_t at = (intptr_t)lv_obj_get_user_data(wash.bub[i]);
+        int x = (int16_t)(at & 0xFFFF), y = (int)(at >> 16), d = lv_obj_get_width(wash.bub[i]);
+        lv_obj_set_pos(wash.bub[i], x - d / 2 + (int32_t)(sinf(t * 9 + i) * 4), y - d / 2 - (int32_t)(t * 40));
+        lv_obj_set_style_opa(wash.bub[i], (lv_opa_t)(fminf(1, (0.9f - t) / 0.3f) * 255), 0);
+    }
 }
 
 /* ---------- he asks for food himself: hungry and looking at you, now and then a thought bubble with a food in it
@@ -1263,6 +1657,7 @@ static lv_obj_t *beg_disc(lv_obj_t *parent, int r)
 }
 
 static int beg_wants(void) { return bg.on ? bg.food : food_pick(); }
+static bool beg_on(void) { return bg.on; }
 
 void pip_beg(void)
 {
@@ -1311,7 +1706,7 @@ static void beg_tick(float dt)
 {
     bool here = !s.dark && lv_obj_get_screen(s.canvas) == lv_screen_active();
     if (!bg.on) {
-        bool free = here && !pnl.root && !ml.on && !tk.on && !wv.on && !s.pet.asleep && !s.touching;
+        bool free = here && !pnl.root && !ml.on && !tk.on && !wv.on && !parrot_on() && !s.pet.asleep && !s.touching;
         if (free && s.pet.food < BEG_BELOW && (bg.wait -= dt) <= 0) pip_beg();
         else if (s.pet.food >= BEG_BELOW) bg.wait = fmaxf(bg.wait, BEG_FIRST); /* fed: the next hunger starts over */
         return;
@@ -1342,8 +1737,11 @@ static void update(float dt)
     tickle_tick(dt);
     wave_tick(dt);
     beg_tick(dt);
+    parrot_tick(dt);
+    night_tick(dt);
+    wash_tick(dt);
     caption_tick(dt); /* here, not in meal_tick: before the first meal that one returns early */
-    spring(&s.lift, pnl.root || ml.on || tk.on || (wv.on && wv.up) ? LIFT : bg.on ? -BEG_DROP : 0, 60, 0.8f, dt);
+    spring(&s.lift, pnl.root || ml.on || tk.on || (wv.on && wv.up) || parrot_on() ? LIFT : bg.on ? -BEG_DROP : 0, 60, 0.8f, dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
     s.shakes = fmaxf(0, s.shakes - dt / 20); /* three shakes within about a minute */
@@ -1357,7 +1755,7 @@ static void update(float dt)
     /* the mic hears his own voice from the speaker: nothing it picks up then (or just after) is someone else's */
     static float hush;
     hush = voice_busy() ? 0 : hush + dt;
-    bool ears = hush > 0.4f;
+    bool ears = hush > 0.4f && !parrot_on(); /* the parrot hears speech, not breath or bangs */
     if (!ears) s.bang_wait = 0;
     if (ears && mic_blowing() && HEARS(PIP_F_BLOW) && !s.pet.asleep) react(PIP_OUCH, 0.6f, "blown"); /* someone blows on him: he screws his eyes up */
     if (!mic_on()) s.mic_t = 0; /* switched off and on again: the room's level is learnt anew */
@@ -1766,6 +2164,7 @@ static void touch_cb(lv_event_t *e)
         s.fy = p.y;
         s.path += d;
         if (d > 1.5f) s.pet_recent = 0.3f;
+        wash_rub(s.fx, s.fy, d); /* muddy: the finger scrubs */
         if (lv_tick_elaps(s.press_tick) > 450 && s.path > 80 && !ml.on) s.petting = true; /* quicker is a swipe */
         if (code == LV_EVENT_PRESSING && !ml.on && !tk.on && !s.petting && hypotf(s.fx - s.sx, s.fy - s.sy) < 20 && lv_tick_elaps(s.press_tick) >= HOLD_MS)
             panel_open(); /* held still: the actions */

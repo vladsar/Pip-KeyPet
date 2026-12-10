@@ -576,6 +576,18 @@ static void close_app(void)
 static void (*on_open)(void);
 void shell_on_open(void (*before_open)(void)) { on_open = before_open; }
 
+static bool (*store_load)(const char *key, void *buf, size_t *n);
+static void (*store_save)(const char *key, const void *buf, size_t n);
+void shell_on_store(bool (*load)(const char *key, void *buf, size_t *n), void (*save)(const char *key, const void *buf, size_t n))
+{
+    store_load = load, store_save = save;
+}
+bool shell_load(const char *key, void *buf, size_t *n) { return store_load && store_load(key, buf, n); }
+void shell_save(const char *key, const void *buf, size_t n)
+{
+    if (store_save) store_save(key, buf, n);
+}
+
 static void open_app(int i)
 {
     if (sh.style == MENU_LIST && group_owner(i)) { /* the list turns into the group */
@@ -698,7 +710,7 @@ void shell_button(int id)
     if (phone_button(id)) return; /* a call, the pairing or a banner answers first */
     lv_obj_t *now = lv_screen_active();
     if (now == sh.pip_scr) {
-        if (pip_panel_close()) return; /* a button first closes the action panel */
+        if (pip_panel_close() || pip_mode_close()) return; /* a button first closes the action panel, or the parrot */
         if (id == PIP_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
         else pip_meet();
     } else if (now == sh.menu_scr) {

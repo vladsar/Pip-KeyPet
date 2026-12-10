@@ -147,7 +147,25 @@ void voice_init(int rate) { v.rate = rate; v.i = v.cur.n = 0; v.rng = 0x1234567u
 void voice_say(int sound) { if (sound >= 0 && sound < VOICE_COUNT) v.pending = sound; }
 void voice_set_volume(float vol) { v.volume = vol < 0 ? 0 : vol > 1 ? 1 : vol; }
 float voice_volume(void) { return v.volume; }
-bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
+static struct {
+    const int16_t *pcm;
+    int n;
+    float pos, step, gain, level;
+    volatile bool on;
+} pb;
+
+void voice_play_pcm(const int16_t *pcm, int n, float speed, float gain)
+{
+    pb.on = false;
+    pb.pcm = pcm, pb.n = n, pb.pos = 0, pb.step = speed, pb.gain = gain, pb.level = 0;
+    v.pending = -1, v.i = v.cur.n = 0;
+    pb.on = true; /* last: the audio side reads the rest after this */
+}
+void voice_pcm_stop(void) { pb.on = false; }
+bool voice_pcm_playing(void) { return pb.on; }
+float voice_pcm_level(void) { return pb.on ? pb.level : 0; }
+
+bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n || pb.on; }
 
 const char *voice_name(int sound)
 {
@@ -158,6 +176,23 @@ const char *voice_name(int sound)
 
 bool voice_render(int16_t *out, int n)
 {
+    if (pb.on) { /* the parrot: the recording resampled faster (higher), with the mics' quietness made up */
+        float vol = fmaxf(v.volume, 0.6f), e = 0; /* asked to talk back: never silent */
+        for (int k = 0; k < n; k++) {
+            int i = (int)pb.pos;
+            float y = 0;
+            if (pb.on && i + 1 < pb.n) {
+                float f = pb.pos - i;
+                y = (pb.pcm[i] * (1 - f) + pb.pcm[i + 1] * f) / 32768.0f * pb.gain * vol;
+                pb.pos += pb.step;
+            } else pb.on = false;
+            y = y / (1 + fabsf(y));
+            out[k] = (int16_t)(y * 32000);
+            e += y * y;
+        }
+        pb.level = fminf(1, sqrtf(e / n) * 3);
+        return true;
+    }
     int sound = v.pending;
     if (sound >= 0) { v.pending = -1; compose(&v.cur, sound); v.i = 0; v.t = 0; }
     bool loud = false;
