@@ -11,7 +11,8 @@
                  p<id>          side button (0 PWR, 1 BOOT)
                  n<name>        pin a mood by name, e.g. nrage (A turns the automatic mood back on)
                  T<hours>       jump the wall clock (the run starts at 2026-10-10 12:00 UTC)
-                 F / G          feed / play
+                 F[n] / G       feed (F<n>: that food from now on, 0 cookie .. 5 juice) / play
+                 f<n>           the food the panel offers from now on, without feeding; f-1: a surprise each time
                  o<app>         open an app (clock, care, qr, timer, torch, ball, notify, music, camera)
                  P / B          top (PWR) / bottom (BOOT) side button; B<s> holds the bottom one s seconds
                  Y              next menu style (honeycomb, carousel, list)
@@ -127,7 +128,10 @@ static void run_event(const char *ev)
     else if (ev[0] == 'I') clock_face_set(atoi(ev + 1));
     else if (ev[0] == 'L' || ev[0] == 'N' || ev[0] == 'C' || ev[0] == 'M') fake_phone(ev[0], atoi(ev + 1)); /* the fake iPhone */
     else if (ev[0] == 'T') clock_jump += atof(ev + 1) * 3600;
-    else if (ev[0] == 'F') pip_action(PIP_ACT_FEED);
+    else if (ev[0] == 'F') {
+        if (ev[1]) pip_food(atoi(ev + 1));
+        pip_action(PIP_ACT_FEED);
+    } else if (ev[0] == 'f') pip_food(atoi(ev + 1));
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
     else if (ev[0] == 'R') pet_rare_now(pip_pet(), pip_find_mood(ev + 1));
     else if (ev[0] == 'K' && strchr(ev, '=')) {
@@ -244,9 +248,9 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), fake_host_report());
+           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }

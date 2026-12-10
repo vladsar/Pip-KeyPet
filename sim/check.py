@@ -108,11 +108,16 @@ r = subprocess.run([os.path.join(os.path.dirname(sim), "pet_test")], capture_out
 ok &= check("pet logic over simulated days (pet_test)", r.returncode == 0, r.stderr.strip())
 _, st = run("0.2:T8 0.5:F", 4.0)  # gloves bring the cookie, three crunchy bites and the rest, then thanks: hearts, hops
 ok &= check("feeding a hungry pet -> he eats it all and is grateful", st["reaction"] == "thanks" and st["mood"] == "love", st)
-_, st = run("0.2:T4 0.5:F", 4.4)
+_, st = run("0.2:T1 0.5:F", 4.4)
 ok &= check("feeding a pet not so hungry -> yum", st["reaction"] == "yum" and st["mood"] == "content", st)
+for f, name in enumerate(["cookie", "strawberry", "watermelon", "donut", "apple", "juice"]):
+    _, st = run(f"0.2:T1 0.5:F{f}", 4.4)
+    ok &= check(f"the {name}: eaten (or drunk) to the end, yum", st["reaction"] == "yum" and st["food"] == name, st)
+_, st = run("0.3:F 40:d233,233 40.1:u 41:F", 45.5)
+ok &= check("stuffed, then asleep and woken: hungry enough for another, and thankful", st["reaction"] == "thanks", st)
 _, st = run("0.3:F", 4.0)
 ok &= check("feeding a full pet -> eats, then too full", st["reaction"] == "too" and st["mood"] == "nauseous", st)
-cookies = "0.2:T8 0.5:F 4.5:F 8.5:F 12.5:F 16.5:F"
+cookies = "0.2:T2 0.5:F 4.5:F 8.5:F 12.5:F 16.5:F"
 _, st = run(cookies, 8.0)
 ok &= check("hungry: the second cookie is thanked for too", st["reaction"] == "thanks", st)
 _, st = run(cookies, 12.0)
@@ -139,7 +144,7 @@ def cookie_px(name):  # golden-brown pixels where he eats
     im = Image.open(os.path.join(tmp, name + ".png")).convert("RGB")
     return sum(1 for y in range(280, 420, 3) for x in range(170, 300, 3)
                if (lambda r, g, b: r > 150 and 90 < g < 200 and b < 120 and r > g > b)(*im.getpixel((x, y))))
-feed = "0.05:T8 0.3:d233,233 1.2:u 1.5:d233,368 1.55:u"
+feed = "0.01:f0 0.05:T8 0.3:d233,233 1.2:u 1.5:d163,368 1.55:u"  # the panel offers a cookie (f0); its button is the left one
 _, st = run(feed, 2.4, "meal")
 eating = cookie_px("meal")
 ok &= check("action panel: the cookie button -> he munches the cookie", st["reaction"] == "yum" and st["panel"] == "0" and eating > 60, (st, eating))
@@ -177,6 +182,13 @@ _, st = run(twice, 13.5)
 ok &= check("shade: left alone it rolls up", st["shade"] == "0", st)
 _, st = run("0.2:P 0.8:d233,6 0.9:m233,64", 2.4)
 ok &= check("the menu has no pull-down", st["screen"] == "menu" and st["shade"] == "0", st)
+_, st = run("0.3:d233,233 1.2:u 1.5:d163,368 1.55:u", 3.0)
+ok &= check("action panel: the food on its button is a surprise, and he eats it", st["food"] != "-" and st["panel"] == "0", st)
+tickle = "0.3:d233,233 1.2:u 1.5:d303,368 1.55:u"
+_, st = run(tickle, 2.8)
+ok &= check("action panel: the feather tickles him -> giggly", st["mood"] == "giggly" and st["reaction"] == "tickled" and st["panel"] == "0", st)
+_, st = run(tickle, 6.0)
+ok &= check("...then he catches his breath, smiling", st["reaction"] == "hehe", st)
 _, st = run("0.2:T13", 1.0)
 ok &= check("01:00 -> asleep on its own", st["mood"] == "asleep" and st["asleep"] == "1", st)
 _, st = run("0.2:T13 0.6:d233,233 0.65:u", 1.0)
@@ -260,7 +272,7 @@ _, st = run("0.3:F 0.6:F", 1.0)
 ok &= check("fed twice when full -> disgusted", st["reaction"] == "enough" and st["mood"] == "disgusted", st)
 _, st = run("0.2:T8 0.5:G", 1.0)
 ok &= check("bored, offered a game -> yes", st["reaction"] == "play" and st["mood"] == "yes", st)
-_, st = run("0.2:T8.5", 1.0)
+_, st = run("0.2:T8.5 " + " ".join(f"0.{3 + i}:F" for i in range(7)), 1.2)  # fed: hunger comes back within hours now
 ok &= check("20:30 -> the evening palettes", st["why"].startswith("7.") and int(st["why"][2:]) >= 4, st)
 def xo(turns):  # endless noughts and crosses with Pip: each turn taps cells in this order, the first free one counts
     ev, t = ["0.1:oxo"], 0.6
@@ -375,6 +387,9 @@ _, st = run("0.05:H1 34:d233,233 34.1:u", 36)
 ok &= check("asleep: a touch wakes him", st["display"] == "1", st)
 _, st = run("0.05:H1 0:a0,0,1 34:a0,0.6,0.8", 36)
 ok &= check("asleep: picked up (turned) wakes him", st["display"] == "1", st)
+for g in ("ball", "xo", "maze"):
+    _, st = run(f"0.05:H1 0.3:o{g}", 40)
+    ok &= check(f"a game ({g}) holds the screen on", (st["display"], st["screen"]) == ("1", g), st)
 _, st = run("0.05:H1 0.3:obadge", 36)
 ok &= check("the badge holds him awake", (st["display"], st["screen"]) == ("1", "badge"), st)
 img, st = run("0.3:Z", 40); img = img.convert("RGB")
