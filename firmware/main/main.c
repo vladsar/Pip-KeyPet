@@ -710,7 +710,11 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     if (n == 0) palm = false, palm_since = 0;
     else if (n >= 2 && wide) {
         if (!palm_since) palm_since = ms;
-        if (!palm && ms - palm_since >= 500) palm = true, pip_palm(), ESP_LOGI(TAG, "palm: dark");
+        if (!palm && ms - palm_since >= 500) {
+            palm = true;
+            pip_palm();
+            ESP_LOGI(TAG, "palm: dark");
+        }
     }
     if (palm || (palm_since && n >= 2)) { data->state = LV_INDEV_STATE_RELEASED; return; }
     if (n) data->point.x = p[0].x, data->point.y = p[0].y;
