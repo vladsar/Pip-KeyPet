@@ -27,7 +27,16 @@ jobs:
         run: |
           git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh" > /dev/null
-          cd firmware && idf.py -B build-release build
+          cd firmware
+          # Новый компонент в манифесте заставляет менеджер решать зависимости заново, а условие $CONFIG{LV_USE_FREETYPE}
+          # в зависимостях LVGL падает, пока нет build/config/sdkconfig.json. Поэтому сначала конфигурируем со старым
+          # манифестом (без новых строк, его закрывает dependencies.lock), потом с полным.
+          cp main/idf_component.yml /tmp/full.yml
+          grep -v "esp-sr" /tmp/full.yml > main/idf_component.yml
+          idf.py -B build-release reconfigure > /dev/null || true
+          cp /tmp/full.yml main/idf_component.yml
+          rm -f sdkconfig
+          idf.py -B build-release build
       - name: Упаковка для панели (tools/release.sh)
         shell: bash
         run: |
