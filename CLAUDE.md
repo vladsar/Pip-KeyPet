@@ -96,6 +96,18 @@ food each time it opens (`food_pick`: not the last eaten nor the last offered; `
 cycle leaves room for a snack: `pet_peckish` caps food at `pet_tune.wake_food`. The panel's second button tickles:
 `tickle_*`, a feather (`doodle_feather`) brushes under his eyes, PET_TICKLE → PIP_GIGGLE (appended mood) with
 VOICE_GIGGLE and hops, then "hehe". `pip_action(PIP_ACT_FEED)` (the care app, pipsim `F`) plays it too.
+The panel's third button is the **parrot** (Повторюшка, `ui/parrot.c` + `parrot_*` in pip.c): a mode of his face with a
+cross at the top (a side button, the dark, an app or 90 s of quiet end it too, `pip_mode_close()`); the mic task feeds
+`parrot_feed()`, which records one phrase (starts on a voice with a 250 ms pre-roll, ends on 0.7 s of quiet, ≤5 s) and
+plays it back through `voice_play_pcm()` 1.55× faster (higher), gained up; he bounces to `voice_pcm_level()`. The mic is
+on for it whatever the switches say; «Привет», breath and bangs are not listened for meanwhile. pipsim `v[secs]` feeds a
+made-up phrase, status `parrot=` 0 off, 1 listening, 2 recording, 3 playing.
+**Bedtime** (`nt`, `night_*`): `pip_palm()` tucks him in - a blanket comes up, eyes shut, z's, «Спокойной ночи!» -
+and after NIGHT_S (3.6 s) the screen goes dark; from 21 to 6 h or tired (energy < 0.25) he yawns about every 2-3 min
+with «Спать хочу… Накрой меня ладошкой». **The bath** (`wash_*`): `pet_t.dirt` (appended last, so an older saved pet
+reads back with it 0) grows with steps (0.0004 each) and time; from 0.12 brown spots show (up to 10, `mud_at`), a
+finger rubbing one (`wash_rub` from touch_cb) lathers and takes it off, all off → «Чистенький!» (pipsim `q[dirt]`,
+status `dirt=`).
 He asks for food himself (`beg_*`, `pip_beg()`, pipsim `r`): food under BEG_BELOW (0.5), lit and on screen, 15 s after
 he gets hungry and then about every 2.5 min, a thought bubble with a food (`food_pick`) rises over his head (his face sinks
 BEG_DROP), PIP_SAD "begging", VOICE_SAD, «Кушать хочу!» under him; a tap on the bubble feeds him that food (the panel
@@ -119,10 +131,12 @@ it listens it runs above the face worker (a recogniser that falls behind drops a
 «привет» is command 1 as MultiNet phonemes (`PRIVET[]`: P R IH/IY V (Y) EH T… in ESP-SR's one-letter ARPAbet code,
 tool/multinet_g2p.py; English spellings only caught an English accent) plus hello / hi pip / hey pip by spelling →
 `pip_hello()` (PIP_HAPPY "hello", no sound, his right hand waves under his eye, the viewer's left (`wave_*`,
-`hand_art` = a right hand palm on; `WAVE_HANDS` 2 adds the left, mirrored); command 2, «руки вверх» / «пиу-пиу»
-(phonemes `HANDS_UP[]`, plus "hands up", "pew pew") → `pip_hands_up()`: both hands up and shaking, PIP_AFRAID, UP_S 3.6 s,
-the face lifted (pipsim `x`) and «Привет, привет!» floats over his head; `caption()` is ticked from update(), not meal_tick).
-main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
+`hand_art` = a right hand palm on; `WAVE_HANDS` 2 adds the left, mirrored) and «Привет, привет!» floats over his head;
+`caption()` is ticked from update(), not meal_tick). Command 2, «руки вверх» / «пиу-пиу» (phonemes `HANDS_UP[]`, plus
+"hands up", "pew pew") → `pip_hands_up()`: both hands up and shaking, PIP_AFRAID, UP_S 3.6 s, the face lifted (pipsim `x`).
+main.c `touch_read`: the BSP's CST9217 driver keeps one contact (CST9217_MAX_TOUCH_POINTS 1), so `touch_raw` reads the
+chip's report itself (0xD000: count at [5], ack 0xAB at [6], up to 5 points, turned as esp_lcd_touch would) and logs the
+count when it is 2+; three contacts, or two far apart, held 0.5 s → `pip_palm()`; until every contact lifts it
 is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
 Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
 short): hello.c loads it only with enough free (HELLO_*_NEED), while Pip is on screen and listening, and frees it
@@ -145,6 +159,13 @@ QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics 
 (`maze_test` checks it). Menu styles: list wheel (Приборка/Диагностика), honeycomb and
 carousel (themes hidden today). List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
 text live, it costs ~45 ms a frame on the board.
+
+**Математика** (`ui/mathgame.c`, in the games): 100 levels (`make()`: adding within 5/10 → taking away → both within 20
+→ past ten → tens → two digits and one → two and two → ×2,10,5 → ×3,4 → ×6..9 → dividing → everything, three numbers
+sometimes), 5 examples a level, 4 answers; time (+5 s a mistake) gives 1-3 stars (`stars_for`), best time per level;
+«Блиц» = as many as you can in 60 s, a record. The progress is a blob through `shell_load/shell_save` (the board: NVS
+key "math", main.c `store_*`; the sims keep nothing). pipsim `j` / `j1` taps the right / a wrong answer, status `math=`
+passed/screen (0 menu, 1 confirm, 2 playing, 3 result).
 
 **Themes** (`ui/theme.c`): `th->…` colours/fonts; `TH_TERMINAL` (Диагностика) draws with a cell kit
 (`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
