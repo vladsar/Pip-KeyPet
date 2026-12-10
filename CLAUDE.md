@@ -106,7 +106,8 @@ chase. New pictures: replace assets/art/aqua/*.png, run tools/aqua2c.py.
 
 **«Привет» and the palm** (firmware only; the sims have `h` and `w`): firmware/main/hello.c runs ESP-SR's English
 MultiNet7 (component espressif/esp-sr, `CONFIG_SR_MN_EN_MULTINET7_QUANT`, model in the `model` partition, packed and
-flashed by esp-sr's CMake, so it is a part of firmware.js) on core 1, fed by the mic task only while the face is lit and
+flashed by esp-sr's CMake; ESP-SR mmaps it and the cache sees only the first 16 MB of the flash, so `model` must stay
+below 0x1000000 — it took ota_1's place, there is no OTA; so it is a part of firmware.js) on core 1, fed by the mic task only while the face is lit and
 on screen, and only for 3 s after the level rises above the room (with a 0.3 s pre-roll, levelled by a small AGC); while
 it listens it runs above the face worker (a recogniser that falls behind drops audio). Debug `hello` prints its state
 (also in the 5 s log while the mic is on), `hello thr 0.3` sets the threshold;
