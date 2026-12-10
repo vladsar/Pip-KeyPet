@@ -306,7 +306,8 @@ static void shrink(const uint8_t *src, int sstride, int w, int h, uint8_t *dst, 
    transform it each frame: ~45 ms a menu frame on the board.) */
 #define ROW_PX_MIN 20
 #define ROW_PX_MAX 36
-#define ROW_SIZES (ROW_PX_MAX - ROW_PX_MIN + 1)
+#define ROW_STEP 2 /* a mask every 2 px of cap height: every 1 px took 2.3 MB of PSRAM, which the speech model needs */
+#define ROW_SIZES ((ROW_PX_MAX - ROW_PX_MIN) / ROW_STEP + 1)
 static lv_draw_buf_t *row_mask[24][ROW_SIZES];
 
 static void rows_build(void)
@@ -342,7 +343,7 @@ static void rows_build(void)
         if (isz) doodle_icon_mask(apps[i].icon, base->data + (h - isz) / 2 * base->header.stride, (int)base->header.stride, isz);
         for (int k = 0; k < ROW_SIZES; k++) { /* area-averaged down to each size */
             if (row_mask[i][k]) lv_draw_buf_destroy(row_mask[i][k]);
-            float f = (float)(ROW_PX_MIN + k) / big;
+            float f = (float)(ROW_PX_MIN + k * ROW_STEP) / big;
             int mw = (int)lroundf(w * f), mh = (int)lroundf(h * f);
             mw = mw < 1 ? 1 : mw, mh = mh < 1 ? 1 : mh;
             lv_draw_buf_t *m = row_mask[i][k] = lv_draw_buf_create(mw, mh, LV_COLOR_FORMAT_A8, 0);
@@ -354,7 +355,7 @@ static void rows_build(void)
 
 static lv_draw_buf_t *row_at(int i, float ad)
 {
-    int k = (int)lroundf(row_scale(ad) * ROW_PX_MAX) - ROW_PX_MIN;
+    int k = (int)lroundf((row_scale(ad) * ROW_PX_MAX - ROW_PX_MIN) / ROW_STEP);
     return row_mask[i][k < 0 ? 0 : k >= ROW_SIZES ? ROW_SIZES - 1 : k];
 }
 
