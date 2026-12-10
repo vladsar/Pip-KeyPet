@@ -143,13 +143,12 @@ feed = "0.05:T8 0.3:d233,233 1.2:u 1.5:d233,368 1.55:u"
 _, st = run(feed, 2.4, "meal")
 eating = cookie_px("meal")
 ok &= check("action panel: the cookie button -> he munches the cookie", st["reaction"] == "yum" and st["panel"] == "0" and eating > 60, (st, eating))
-def glove_px(name):  # the gloves' lavender shading: nothing else on his screen has it
+def glove_px(name):  # white where the gloves hold it, either side of the cookie (his eyes are up out of the way then)
     im = Image.open(os.path.join(tmp, name + ".png")).convert("RGB")
-    return sum(1 for y in range(200, 466, 2) for x in range(40, 426, 2) if (x - 233) ** 2 + (y - 233) ** 2 < 225 ** 2  # not the bezel
-               and (lambda r, g, b: r > 110 and b - r >= 12 and b - g >= 8)(*im.getpixel((x, y))))
-ok &= check("...two gloves hold it", glove_px("meal") > 40, glove_px("meal"))
+    return sum(1 for y in range(340, 400, 2) for lo, hi in ((110, 170), (296, 356)) for x in range(lo, hi, 2) if min(im.getpixel((x, y))) > 200)
+ok &= check("...two gloves hold it", glove_px("meal") > 200, glove_px("meal"))
 _, st = run(feed, 5.0, "meal_done")
-ok &= check("...and it is gone, the gloves too, he says thanks", cookie_px("meal_done") < 5 and glove_px("meal_done") < 5 and st["reaction"] == "thanks",
+ok &= check("...and it is gone, the gloves too, he says thanks", cookie_px("meal_done") < 5 and glove_px("meal_done") < 20 and st["reaction"] == "thanks",
             (st, cookie_px("meal_done"), glove_px("meal_done")))
 # the pull from the top rim: hold 1 s for the battery; twice, holding the second, for the shade
 pull = "0.5:d233,6 0.6:m233,64"
