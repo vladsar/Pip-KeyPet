@@ -37,7 +37,8 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
   `sim/check.py` is a list of such runs with asserts. Theme in events: `H1` Приборка (default), `H3` Диагностика.
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
-- Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/release.sh` (the public firmware for the panel:
+- Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/png2c.py` (pictures from assets/art into
+  `ui/*_art.c`, e.g. `python3 tools/png2c.py assets/art/glove.png ui/glove_art.c glove_art 80`; declared in `ui/art.h`), `tools/release.sh` (the public firmware for the panel:
   `docs/firmware/firmware.js`, built with `KEYPET_PUBLIC=1` in `firmware/build-release`).
 - Public vs the owner's build: `private/` is gitignored; if `private/aitu_mark.c` exists the sim and firmware add it and
   define `KEYPET_AITU` (the AITU mark on the badge). Without it the badge draws Pip's eyes. Nothing personal goes in git:
@@ -81,7 +82,7 @@ down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `pip.c`), battery,
 games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `pip_feature()` switches inputs off.
 Hold the face still for 0.65 s: the **action panel** (`acts[]` in pip.c: one line = one more round button,
 `pip_panel_close/shown`, a side button or a tap outside closes it, pipsim status `panel=`); the face rises (`s.lift`) to
-make room. Feeding is a scene, `meal_*`: two empty white gloves (`doodle_glove`) bring a cookie (`doodle_cookie`, bites
+make room. Feeding is a scene, `meal_*`: two empty white gloves (`glove_art`, one picture mirrored) bring a cookie (`doodle_cookie`, bites
 cut out of it), three bites and the rest with crumbs, each a VOICE_CRUNCH, chewing (VOICE_NOM) and a chomp (squash, a
 dip, a blink); then the gloves drift off and he is content, too full, or - hungry before it (food under
 `pet_tune.grateful`) - grateful: PIP_LOVE "thanks", hearts (`doodle_heart`), hops and «спасибо!». A cookie is
