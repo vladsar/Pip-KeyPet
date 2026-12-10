@@ -30,6 +30,7 @@
 #include "profile.h"
 #include "mic.h"
 #include "voice.h"
+#include "parrot.h"
 
 static const char *TAG = "keypet";
 
@@ -56,6 +57,23 @@ static void pet_load(void)
         clock_base = ((const pet_t *)buf)->last;
         ESP_LOGI(TAG, "pet restored (%u bytes)", (unsigned)n);
     }
+    nvs_close(h);
+}
+
+/* the apps' own little blobs (the math game's progress…), shell_load/shell_save */
+static bool store_load(const char *key, void *buf, size_t *n)
+{
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READONLY, &h) != ESP_OK) return false;
+    bool ok = nvs_get_blob(h, key, buf, n) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
+static void store_save(const char *key, const void *buf, size_t n)
+{
+    nvs_handle_t h;
+    if (nvs_open("keypet", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, key, buf, n) == ESP_OK) nvs_commit(h);
     nvs_close(h);
 }
 
@@ -520,7 +538,7 @@ static void mic_task(void *arg)
         if (k % 25 == 0) { /* twice a second: does anyone listen? (Pip's breath and bangs, the noise meter) */
             ui_lock();
             bool want = pip_mic_wanted() || !strcmp(shell_where(), "noise");
-            hello_listen(pip_mic_wanted() && !strcmp(shell_where(), "pip")); /* «Привет» to his face only */
+            hello_listen(pip_mic_wanted() && !strcmp(shell_where(), "pip") && !pip_parrot_on()); /* «Привет» to his face only; not while he parrots */
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
@@ -529,7 +547,8 @@ static void mic_task(void *arg)
             }
         }
         if (!open) { vTaskDelay(pdMS_TO_TICKS(250)); k = -1; continue; } /* shut: ask again in a quarter second, no sooner */
-        if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE), hello_feed(buf, AUDIO_RATE / 50);
+        if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK)
+            mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE), hello_feed(buf, AUDIO_RATE / 50), parrot_feed(buf, AUDIO_RATE / 50, AUDIO_RATE);
         else vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
@@ -685,6 +704,32 @@ static void flush_wait(lv_display_t *d)
     xSemaphoreTake(flushed, pdMS_TO_TICKS(200)); /* given by the panel task right after flush_ready */
 }
 
+/* The CST9217 reports up to five contacts, but the BSP's driver keeps one (CST9217_MAX_TOUCH_POINTS 1): read its
+   report ourselves, the same way (register 0xD000, ack 0xAB at [6], the count at [5], 5 bytes a point, the second on at
+   +2), turned as esp_lcd_touch turns the driver's point. Returns the contacts with a place, -1 if the read failed; *reported = what the chip
+   counted (a palm may come as many contacts, or as a count with few places) */
+static int touch_raw(esp_lcd_touch_point_data_t *p, int max, int *reported)
+{
+    uint8_t d[5 * 5 + 5] = {0}, reg[2] = {0xD0, 0x00};
+    *reported = 0;
+    if (esp_lcd_panel_io_tx_param(lcd_touch->io, reg[0], &reg[1], 1) != ESP_OK) return -1;
+    vTaskDelay(pdMS_TO_TICKS(2));
+    if (esp_lcd_panel_io_rx_param(lcd_touch->io, -1, d, sizeof d) != ESP_OK || d[6] != 0xAB) return -1;
+    int count = d[5] & 0x7F, got = 0;
+    *reported = count;
+    for (int i = 0; i < count && i < 5 && got < max; i++) {
+        const uint8_t *q = &d[i * 5 + (i ? 2 : 0)];
+        if ((q[0] & 0x0F) != 0x06) continue;
+        int x = (q[1] << 4) | (q[3] >> 4), y = (q[2] << 4) | (q[3] & 0x0F);
+        if (lcd_touch->config.flags.swap_xy) { int t = x; x = y, y = t; } /* as esp_lcd_touch does for the driver's point */
+        if (lcd_touch->config.flags.mirror_x) x = lcd_touch->config.x_max - x;
+        if (lcd_touch->config.flags.mirror_y) y = lcd_touch->config.y_max - y;
+        p[got].x = (uint16_t)x, p[got].y = (uint16_t)y;
+        got++;
+    }
+    return got;
+}
+
 #define MENU_DEMO 0 /* 1: a pretend finger scrolls the menu after boot, to time it (bring-up bench) */
 static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -701,19 +746,28 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     }
 #endif
     esp_lcd_touch_point_data_t p[5];
-    uint8_t n = 0;
-    esp_lcd_touch_read_data(lcd_touch);
-    esp_lcd_touch_get_data(lcd_touch, p, &n, 5);
+    int reported = 0;
+    int got = touch_raw(p, 5, &reported);
+    uint8_t n = got > 0 ? got : 0;
+    if (got < 0) { /* the raw read failed: the driver's own (one point) */
+        esp_lcd_touch_read_data(lcd_touch);
+        esp_lcd_touch_get_data(lcd_touch, p, &n, 5);
+        reported = n;
+    }
+    static int last_reported;
+    if (reported != last_reported && (reported >= 2 || last_reported >= 2))
+        ESP_LOGI(TAG, "touch: %d contacts (%d with a place)", reported, n);
+    last_reported = reported;
     /* a palm over the glass: two or more contacts far apart, held half a second -> the screen goes dark. Until every
        contact is gone it is no touch at all (no taps, no petting) */
     static int64_t palm_since;
     static bool palm;
     int64_t ms = esp_timer_get_time() / 1000;
-    bool wide = false;
+    bool wide = reported >= 3; /* three fingers or more, or a palm the chip counts as several: that is a palm */
     for (int i = 0; i < n; i++)
         for (int j = i + 1; j < n; j++) wide |= abs(p[i].x - p[j].x) + abs(p[i].y - p[j].y) > 140;
-    if (n == 0) palm = false, palm_since = 0;
-    else if (n >= 2 && wide) {
+    if (reported == 0) palm = false, palm_since = 0;
+    else if (reported >= 2 && wide) {
         if (!palm_since) palm_since = ms;
         if (!palm && ms - palm_since >= 500) {
             palm = true;
@@ -721,7 +775,7 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
             ESP_LOGI(TAG, "palm: dark");
         }
     }
-    if (palm || (palm_since && n >= 2)) { data->state = LV_INDEV_STATE_RELEASED; return; }
+    if (palm || (palm_since && reported >= 2)) { data->state = LV_INDEV_STATE_RELEASED; return; }
     if (n) data->point.x = p[0].x, data->point.y = p[0].y;
     data->state = n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -905,6 +959,7 @@ void app_main(void)
     shell_create();
     shell_on_settings(settings_brightness, settings_bright, settings_save); /* the pull-down shade changes and keeps them */
     shell_on_open(hello_release); /* the model leaves room for the apps; it comes back on Pip's screen */
+    shell_on_store(store_load, store_save);
     pip_wake_up(); /* out of black, sleepy, a shake */
     if (DEV_MODE) pip_dev(true);
     pet_load();
