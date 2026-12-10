@@ -28,6 +28,8 @@ void pip_time(int64_t unix_s, int tz_min);        /* wall clock, call often; the
 void pip_action(int act);                         /* PIP_ACT_*: feed (he eats a cookie, bite by bite), play */
 bool pip_panel_close(void);                       /* the action panel (hold the face still): close it; true if it was open */
 bool pip_panel_shown(void);
+void pip_food(int food);                          /* FOOD_* (doodle.h) for every meal from now on; -1: a surprise each time */
+const char *pip_food_name(void);                  /* the last meal's food, "-" before the first */
 /* The pet state to persist, and restoring it (false if it is from another version). */
 const void *pip_pet_state(size_t *size);
 bool pip_pet_restore(const void *data, size_t size);

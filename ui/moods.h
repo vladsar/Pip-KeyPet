@@ -16,5 +16,7 @@ enum {
     PIP_AMAZED, PIP_CHEEKY, PIP_CONTENT, PIP_COMFY,
     /* answers: a nod, a head shake */
     PIP_YES, PIP_NO,
+    /* tickled: eyes squeezed shut with laughing, shaking (appended: the numbers are kept in the pet and the history) */
+    PIP_GIGGLE,
     PIP_MOOD_COUNT
 };

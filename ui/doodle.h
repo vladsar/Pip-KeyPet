@@ -8,6 +8,10 @@ void doodle_rain_cloud(uint32_t *px, int w, int h); /* dark rain cloud, about 17
    their edges showing the lighter crumb inside */
 void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bites);
 void doodle_heart(uint32_t *px, int w, int h, uint32_t rgb); /* a filled heart, antialiased */
+/* Pip's food, filling w x h (ARGB, cleared first), bites as for the cookie; level: how full the glass is (the juice) */
+enum { FOOD_COOKIE, FOOD_STRAWBERRY, FOOD_WATERMELON, FOOD_DONUT, FOOD_APPLE, FOOD_JUICE, FOOD_COUNT };
+void doodle_food(int food, uint32_t *px, int w, int h, const float (*bites)[3], int n_bites, float level);
+void doodle_feather(uint32_t *px, int w, int h); /* a curly feather for tickling, pointing up-right */
 
 /* The shade's small symbols, as coverage (A8, tinted when drawn): size x size into a8 with this stride */
 enum { GLYPH_SUN, GLYPH_SPEAKER, GLYPH_MUTE, GLYPH_MIC, GLYPH_SHAKE, GLYPH_LEAF, GLYPH_COUNT };

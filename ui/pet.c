@@ -3,9 +3,10 @@
 #include <math.h>
 #include <string.h>
 
-/* Per hour. Awake: hungry in ~15 h, tired by midnight, bored or lonely in ~12 h without play or cuddles. */
-#define FOOD_AWAKE 0.06f
-#define FOOD_ASLEEP 0.03f
+/* Per hour. Awake: peckish in an hour or two, hangry in ~3 h unfed, tired by midnight, bored or lonely in ~12 h
+   without play or cuddles. (And every sleep of the screen leaves him room for a snack: pet_peckish.) */
+#define FOOD_AWAKE 0.25f
+#define FOOD_ASLEEP 0.08f
 #define ENERGY_AWAKE 0.06f
 #define ENERGY_ASLEEP 0.18f
 #define FUN_AWAKE 0.08f
@@ -47,7 +48,7 @@ pet_tune_t pet_tune = {
     .flood_n = 3, .flood_s = 10,
     .furious = 5, .rage = 8, .swear = 11,
     .meet_like = 50, .meet_shy = 0.3f, .meet_wary = 0.5f, .meet_rude = 2,
-    .full_line = 0.85f, .disgust_s = 120, .cookie = 0.12f, .grateful = 0.55f, .play_tired = 0.15f, .play_bored = 0.3f,
+    .full_line = 0.85f, .disgust_s = 120, .cookie = 0.12f, .grateful = 0.55f, .wake_food = 0.5f, .play_tired = 0.15f, .play_bored = 0.3f,
     .rewake_min = 5,
 };
 
@@ -61,7 +62,7 @@ const pet_knob_t pet_knobs[] = {
     K(after_sulk, 0, 900), K(after_missed, 0, 300), K(after_fed_up, 0, 300),
     K(loud_db, 50, 110), K(loud_jump, 5, 50), K(shock_db, 60, 120), K(flood_n, 2, 8), K(flood_s, 5, 120),
     K(furious, 2, 20), K(rage, 3, 25), K(swear, 4, 30), K(meet_like, -50, 150), K(meet_shy, 0, 1), K(meet_wary, 0, 1), K(meet_rude, 0, 6),
-    K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(cookie, 0.02f, 0.6f), K(grateful, 0, 1), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
+    K(full_line, 0.5f, 1), K(disgust_s, 10, 600), K(cookie, 0.02f, 0.6f), K(grateful, 0, 1), K(wake_food, 0, 1), K(play_tired, 0, 0.5f), K(play_bored, 0, 1), K(rewake_min, 0, 30),
 };
 #undef K
 const int pet_knob_count = sizeof pet_knobs / sizeof pet_knobs[0];
@@ -147,6 +148,8 @@ static void played(pet_t *p)
     p->fun = clamp01(p->fun + 0.35f), p->love = clamp01(p->love + 0.05f), p->energy = clamp01(p->energy - 0.04f);
 }
 
+void pet_peckish(pet_t *p) { p->food = fminf(p->food, pet_tune.wake_food); }
+
 int pet_event(pet_t *p, int ev)
 {
     const pet_tune_t *k = &pet_tune;
@@ -157,6 +160,7 @@ int pet_event(pet_t *p, int ev)
         if (stuffed) p->stuffed_at = p->last;
         return again ? PIP_DISGUSTED : stuffed ? PIP_NAUSEOUS : PIP_CONTENT;
     }
+    case PET_TICKLE: p->fun = clamp01(p->fun + 0.12f), p->love = clamp01(p->love + 0.04f); return PIP_GIGGLE;
     case PET_PLAY: {
         if (p->energy < k->play_tired) return PIP_NO; /* too tired to play */
         bool bored = p->fun < k->play_bored;

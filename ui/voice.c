@@ -117,6 +117,26 @@ static void compose(phrase_t *p, int sound)
             add(p, (syl_t){.f0 = rnd(1500, 2400), .f1 = rnd(900, 1500), .dur = rnd(.018f, .035f), .gap = rnd(.008f, .03f), .bright = 1.4f,
                            .open = 1, .noise = 2.2f, .wave = 1, .rough = .4f, .amp = rnd(.8f, 1)});
         break;
+    case VOICE_SQUISH: /* a juicy bite: a wet low smack or two, then a lip click */
+        for (int i = 0, n = 2 + (int)rnd(0, 2); i < n; i++)
+            add(p, (syl_t){.f0 = rnd(260, 340), .f1 = rnd(150, 190), .dur = rnd(.06f, .09f), .gap = rnd(.03f, .06f), .bright = 2.6f, .open = 2.4f,
+                           .noise = 1.4f, .rough = .3f, .amp = rnd(.8f, 1)});
+        add(p, (syl_t){.f0 = 1400, .f1 = 900, .dur = .018f, .bright = 2, .open = 1, .noise = 1.2f, .wave = 1, .amp = .6f});
+        break;
+    case VOICE_MUNCH: /* soft dough: a closed-mouth "mm", then "nyam" */
+        add(p, (syl_t){.f0 = base * .42f, .f1 = base * .4f, .dur = .12f, .gap = .03f, .bright = 1.3f, .open = 1.05f, .noise = .25f, .amp = .8f});
+        add(p, (syl_t){.f0 = base * .5f, .f1 = base * .62f, .dur = .1f, .gap = .05f, .bright = 1.6f, .open = 2.2f, .noise = .2f});
+        add(p, (syl_t){.f0 = base * .45f, .f1 = base * .4f, .dur = .08f, .bright = 1.3f, .open = 1.1f, .noise = .25f, .amp = .7f});
+        break;
+    case VOICE_SLURP: /* through a straw: rising bubbly hiss, then a gulp */
+        add(p, (syl_t){.f0 = 380, .f1 = 1300, .dur = rnd(.3f, .4f), .gap = .05f, .bright = 1.5f, .open = 1.8f, .noise = 2.4f, .rough = .8f, .amp = .8f});
+        add(p, (syl_t){.f0 = 230, .f1 = 150, .dur = .07f, .bright = 1.8f, .open = 1.4f, .noise = .3f, .amp = .9f});
+        break;
+    case VOICE_GIGGLE: /* breathy, quick, falling a little each time */
+        for (int i = 0, n = 4 + (int)rnd(0, 3); i < n; i++)
+            add(p, (syl_t){.f0 = base * (1.9f - i * .06f), .f1 = base * (1.6f - i * .06f), .dur = rnd(.05f, .07f), .gap = rnd(.035f, .055f),
+                           .vib_rate = 12, .vib_depth = .03f, .bright = 3.5f, .open = 2, .noise = .18f});
+        break;
     case VOICE_HMPH:
         add(p, (syl_t){.f0 = base * .5f, .f1 = base * .35f, .dur = .22f, .rough = .5f, .bright = 3, .open = 1.2f, .noise = .25f, .wave = 1});
         break;
@@ -132,7 +152,7 @@ bool voice_busy(void) { return v.pending >= 0 || v.i < v.cur.n; }
 const char *voice_name(int sound)
 {
     static const char *const names[VOICE_COUNT] = {"poke", "happy", "sad", "growl", "oh", "love", "purr", "nom",
-                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "crunch"};
+                                                   "burp", "yawn", "dizzy", "derp", "hm", "censor", "alarm", "hmph", "tick", "crunch", "squish", "munch", "slurp", "giggle"};
     return sound >= 0 && sound < VOICE_COUNT ? names[sound] : "";
 }
 

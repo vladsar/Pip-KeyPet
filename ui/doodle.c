@@ -100,6 +100,170 @@ void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bi
         }
 }
 
+/* ---------- the rest of the menu: drawn in a 100-unit box centred on 0 (y down), each a signed distance and a colour ---------- */
+
+static float seg(float x, float y, float ax, float ay, float bx, float by, float r) /* capsule */
+{
+    float px = x - ax, py = y - ay, dx = bx - ax, dy = by - ay, t = clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
+    return hypotf(px - dx * t, py - dy * t) - r;
+}
+
+/* d: distance outside the food (units), *c its colour there; inner: what a bite shows */
+static float strawberry(float u, float v, uint32_t *c, uint32_t *inner)
+{
+    /* tip up, so a bite takes the tip; the green on the bottom */
+    float t = clamp01((v + 42) / 52), cone = fmaxf(fmaxf((fabsf(u) - 34 * powf(t, 0.7f)) * 0.8f, -42 - v), v - 10);
+    float d = smin(cone, circle(u, v, 0, 10, 33), 6);
+    uint32_t col = mix(0xFF6070, 0xC8102E, clamp01((u + v) / 70 + 0.5f));
+    /* seeds on a staggered lattice */
+    float row = roundf(v / 10), su = u / 11 - (fabsf(fmodf(row, 2)) > 0.5f ? 0.5f : 0), cu = (roundf(su) + (fabsf(fmodf(row, 2)) > 0.5f ? 0.5f : 0)) * 11;
+    if (d < -4 && ellipse(u - cu, v - row * 10, 1.6f, 2.6f) < 0) col = mix(col, 0xF8D86A, 0.9f);
+    if (ellipse(u + 14, v + 4, 5, 11) < 0) col = mix(col, 0xFFFFFF, 0.35f); /* a shine */
+    float leaf = 1e9f; /* the calyx, at the bottom */
+    for (int i = 0; i < 5; i++) {
+        float a = 3.14159f * (0.12f + 0.19f * i);
+        leaf = fminf(leaf, seg(u, v, 0, 38, cosf(a) * 20, 38 + sinf(a) * 9, 4.2f));
+    }
+    leaf = fminf(leaf, seg(u, v, 0, 40, 0, 48, 2.6f));
+    if (leaf < 0) col = mix(0x2E8B3E, 0x5CBF5A, clamp01(-leaf / 3)), d = fminf(d, leaf);
+    *c = col, *inner = 0xFFC4CC;
+    return fminf(d, leaf);
+}
+
+static float watermelon(float u, float v, uint32_t *c, uint32_t *inner)
+{
+    /* a wedge, tip up: a slice of a circle centred well above */
+    float cy = -46, r = hypotf(u, v - cy), arc = 90 - r, a = 0.62f; /* half-angle, rad */
+    float d = fmaxf(-arc, fabsf(u) * cosf(a) - (v - cy) * sinf(a)) - 1;
+    uint32_t col = mix(0xFF7070, 0xE8283C, clamp01((v + 30) / 70));
+    if (arc < 13) col = 0xF2F7D8;   /* the white */
+    if (arc < 9.5f) col = 0x8CC63F; /* the light green */
+    if (arc < 6) col = mix(0x1E6B2A, 0x2E8B3E, clamp01(fabsf(sinf(u * 0.25f)))); /* striped rind */
+    static const float seeds[][2] = {{-12, 8}, {10, 2}, {0, -14}, {-4, 22}, {16, 20}, {-20, 24}, {6, 34}};
+    for (int i = 0; i < 7; i++)
+        if (arc > 14 && ellipse(u - seeds[i][0], (v - seeds[i][1]) * 0.8f, 2.2f, 2.8f) < 0) col = 0x2A1A14;
+    *c = col, *inner = 0xFF9A9A;
+    return d;
+}
+
+static float donut(float u, float v, uint32_t *c, uint32_t *inner)
+{
+    float r = hypotf(u, v), th = atan2f(v, u);
+    float d = fmaxf(r - 44, 13 - r);
+    uint32_t col = mix(0xE0A060, 0xB8743A, clamp01((r - 30) / 14));
+    float glaze_out = 37 + 3 * sinf(th * 6 + 0.4f), glaze_in = 19 + 2 * sinf(th * 5 + 1);
+    if (r < glaze_out && r > glaze_in) {
+        col = mix(0xFFA8C8, 0xF06292, clamp01((u + v) / 80 + 0.5f));
+        static const float sp[][4] = {{-20, -18, 0, 0xFFFFFF}, {14, -26, 1, 0xFFE066}, {26, 4, 2, 0x64B5F6}, {-28, 6, 1, 0x81C784},
+                                      {-10, 26, 2, 0xFFFFFF}, {16, 22, 0, 0xFFE066}, {2, -30, 2, 0x81C784}, {-24, -2, 0, 0x64B5F6},
+                                      {28, -12, 1, 0xFFFFFF}, {-2, 30, 1, 0x64B5F6}};
+        for (int i = 0; i < 10; i++) {
+            float ang = sp[i][2] * 1.1f, dx = cosf(ang) * 3.5f, dy = sinf(ang) * 3.5f;
+            if (seg(u, v, sp[i][0] - dx, sp[i][1] - dy, sp[i][0] + dx, sp[i][1] + dy, 1.6f) < 0) col = (uint32_t)sp[i][3];
+        }
+        if (fabsf(r - 31) < 2 && th > -2.6f && th < -1.6f) col = mix(col, 0xFFFFFF, 0.5f); /* a shine on the glaze */
+    }
+    *c = col, *inner = 0xF7DDB0;
+    return d;
+}
+
+static float apple(float u, float v, uint32_t *c, uint32_t *inner)
+{
+    float d = smin(circle(u, v, -13, 8, 34), circle(u, v, 13, 8, 34), 8);
+    d = fmaxf(d, -circle(u, v, 0, -30, 8)); /* the dip at the top */
+    uint32_t col = mix(0xFF5A4E, 0xB71C1C, clamp01((u + v) / 80 + 0.5f));
+    if (ellipse(u + 16, v + 4, 6, 12) < 0) col = mix(col, 0xFFFFFF, 0.35f);
+    float stem = seg(u, v, 0, -22, 4, -40, 2.8f);
+    float leaf = fmaxf(circle(u, v, 10, -42, 10), circle(u, v, 18, -32, 10)); /* a lens */
+    if (stem < 0) col = 0x6D4C33;
+    else if (leaf < 0) col = mix(0x43A047, 0x2E7D32, clamp01((u - 10) / 10));
+    *c = col, *inner = 0xFFF1C1;
+    return fminf(d, fminf(stem, leaf));
+}
+
+static float juice(float u, float v, float level, uint32_t *c, uint32_t *inner)
+{
+    /* a glass, wider at the top, and a striped straw */
+    float half = 33 - (v + 34) * 0.07f, glass = fmaxf(fmaxf(fabsf(u) - half, -34 - v), v - 44);
+    float straw = seg(u, v, 8, -6, 22, -50, 3.6f);
+    float top = 40 - level * 70; /* the juice's surface */
+    uint32_t col;
+    float d = glass;
+    if (glass > -3) col = 0xD8E8F4;                                   /* the glass's edge */
+    else if (v > top) col = mix(0xFFB74D, 0xF57C00, clamp01((v - top) / 40)); /* juice */
+    else col = 0x2A3440;                                             /* the empty part, dim */
+    if (glass < -3 && fabsf(v - top) < 1.6f && level > 0.02f) col = 0xFFD699; /* the surface */
+    if (glass < -3 && fabsf(u + 20) < 3 && v > -28 && v < 36) col = mix(col, 0xFFFFFF, 0.35f); /* a reflection */
+    if (straw < 0 && (v < top || glass > -3 || v < -34)) {
+        float along = (v + 6) / -44 * 46;
+        col = fmodf(along + 100, 10) < 5 ? 0xFF4D5E : 0xFFFFFF;
+        d = fminf(d, straw);
+    }
+    *c = col, *inner = col;
+    return d;
+}
+
+void doodle_food(int food, uint32_t *px, int w, int h, const float (*bites)[3], int n_bites, float level)
+{
+    if (food == FOOD_COOKIE) { doodle_cookie(px, w, h, bites, n_bites); return; }
+    float k = fminf(w, h) / 100.0f;
+    memset(px, 0, (size_t)w * h * 4);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float fx = x + 0.5f, fy = y + 0.5f, u = (fx - w / 2.0f) / k, v = (fy - h / 2.0f) / k, d;
+            uint32_t c = 0, inner = 0;
+            switch (food) {
+            case FOOD_STRAWBERRY: d = strawberry(u, v, &c, &inner); break;
+            case FOOD_WATERMELON: d = watermelon(u, v, &c, &inner); break;
+            case FOOD_DONUT: d = donut(u, v, &c, &inner); break;
+            case FOOD_APPLE: d = apple(u, v, &c, &inner); break;
+            default: d = juice(u, v, level, &c, &inner); n_bites = 0; break;
+            }
+            d *= k; /* to pixels */
+            float bite = 1e9f;
+            for (int i = 0; i < n_bites; i++) bite = fminf(bite, circle(fx, fy, bites[i][0], bites[i][1], bites[i][2]));
+            d = fmaxf(d, -bite);
+            float a = clamp01(0.5f - d);
+            if (a <= 0) continue;
+            if (bite < 3.5f * k) c = mix(c, inner, clamp01(1 - bite / (3.5f * k)) * 0.95f); /* what is inside, where it was bitten */
+            over(&px[y * w + x], 0xFF000000u | c, a);
+        }
+}
+
+void doodle_feather(uint32_t *px, int w, int h)
+{
+    /* a quill curving up to the right; the vane on both sides of it, its barbs slanting toward the tip; white going lilac */
+    enum { NP = 24 };
+    float P[NP + 1][2];
+    for (int i = 0; i <= NP; i++) {
+        float t = i / (float)NP;
+        P[i][0] = -36 + 72 * t + sinf(t * 3.14159f) * 9, P[i][1] = 42 - 84 * t + sinf(t * 3.14159f) * 9;
+    }
+    float k = fminf(w, h) / 100.0f;
+    memset(px, 0, (size_t)w * h * 4);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            float u = (x + 0.5f) / k - 50, v = (y + 0.5f) / k - 50, best = 1e9f, bt = 0, sd = 0;
+            for (int i = 0; i < NP; i++) {
+                float ax = P[i][0], ay = P[i][1], dx = P[i + 1][0] - ax, dy = P[i + 1][1] - ay;
+                float q = clamp01(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy));
+                float ex = u - ax - dx * q, ey = v - ay - dy * q, dd = hypotf(ex, ey);
+                if (dd < best) best = dd, bt = (i + q) / NP, sd = (dx * ey - dy * ex) > 0 ? dd : -dd;
+            }
+            float tv = clamp01((bt - 0.2f) / 0.8f);
+            float width = bt < 0.2f ? 0 : 15 * powf(sinf(tv * 3.14159f), 0.6f) * (1 - 0.25f * tv) + 1.5f;
+            float slant = bt * 100 - fabsf(sd) * 1.1f;                  /* barbs run out toward the tip */
+            float notch = (fmodf(slant + 1000, 13) < 1.4f && fabsf(sd) > width * 0.55f) ? 2.5f : 0; /* gaps at the edge */
+            float d = fminf(best - width + notch, best - 1.6f) * k;
+            float a = clamp01(0.5f - d);
+            if (a <= 0) continue;
+            uint32_t c = mix(0xFFFFFF, 0xCDB8FF, clamp01((bt - 0.35f) / 0.65f));
+            if (fmodf(slant + 1000, 6.5f) < 0.9f) c = mix(c, 0xB39DDB, 0.35f); /* fine barb lines */
+            if (best < 1.6f) c = 0xA98FD8;                                    /* the quill */
+            over(&px[y * w + x], 0xFF000000u | c, a);
+        }
+}
+
 /* ---------- the meal's hearts ---------- */
 
 void doodle_heart(uint32_t *px, int w, int h, uint32_t rgb)

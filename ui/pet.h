@@ -45,7 +45,8 @@ enum { PET_FEED, PET_PLAY, PET_STROKE, PET_POKE, PET_STEP, PET_SHAKE, PET_WAKE, 
        PET_RECORD,   /* a new best score with him */
        PET_FRIGHT,   /* a bang or a drop: afraid for a while */
        PET_FLOOD,    /* a pile of notifications at once */
-       PET_FED_UP }; /* poked once too often: the face for how much he has had */
+       PET_FED_UP,   /* poked once too often: the face for how much he has had */
+       PET_TICKLE }; /* the feather: fun and a bit of love, he giggles */
 /* What an aftertaste came from */
 enum { PET_AFTER_WIN, PET_AFTER_LOSE, PET_AFTER_RECORD, PET_AFTER_FRIGHT, PET_AFTER_FLOOD, PET_AFTER_SULK, PET_AFTER_MISSED,
        PET_AFTER_FED_UP };
@@ -55,6 +56,7 @@ void pet_init(pet_t *p, int64_t now, int tz_min, uint32_t seed);
 void pet_update(pet_t *p, int64_t now, int tz_min);
 /* Returns a mood to react with (PIP_*), or -1. */
 int pet_event(pet_t *p, int ev);
+void pet_peckish(pet_t *p); /* back from a sleep (the screen's, or a power cycle): hungry again, ready for a snack */
 /* Who he thinks you are when handed over: roll is 0..99. */
 int pet_meet(const pet_t *p, int roll);
 /* The base mood for the current needs, day mood and hour. Changes every few minutes for variety. */
@@ -105,6 +107,7 @@ typedef struct {
                                                         this much a dislike is belligerent */
     float full_line, disgust_s;         /* fed over full_line: nauseous, and again within disgust_s: disgusted */
     float cookie, grateful;             /* what one cookie fills; fed under grateful, he is moved and says thank you */
+    float wake_food;                    /* back from a sleep, food is at most this: there is always room for a snack */
     float play_tired, play_bored;       /* play: refuses under this energy, can't wait under this fun */
     float rewake_min;                   /* woken again this soon after the last time: indignant */
 } pet_tune_t;

@@ -23,6 +23,10 @@ enum {
     VOICE_HMPH,    /* doesn't like you */
     VOICE_TICK,    /* a detent click: the menu wheel passing a row */
     VOICE_CRUNCH,  /* biting a cookie: dry crackles */
+    VOICE_SQUISH,  /* biting something juicy: a wet smack (a strawberry, watermelon) */
+    VOICE_MUNCH,   /* biting something soft: a muffled "mm-nyam" (a donut) */
+    VOICE_SLURP,   /* a sip through a straw, bubbling, and a gulp */
+    VOICE_GIGGLE,  /* tickled: "hee-hee-hee" */
     VOICE_COUNT
 };
 
