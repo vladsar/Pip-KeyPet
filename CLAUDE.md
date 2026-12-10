@@ -111,7 +111,9 @@ below 0x1000000 — it took ota_1's place, there is no OTA; so it is a part of f
 on screen, and only for 3 s after the level rises above the room (with a 0.3 s pre-roll, levelled by a small AGC); while
 it listens it runs above the face worker (a recogniser that falls behind drops audio). Debug `hello` prints its state
 (also in the 5 s log while the mic is on), `hello thr 0.3` sets the threshold;
-«привет» is several English spellings of command 1 → `pip_hello()` (PIP_HAPPY "hello", no sound, «Привет!» caption).
+«привет» is several English spellings of command 1 (plus hello / hi pip / hey pip) → `pip_hello()` (PIP_HAPPY "hello",
+no sound, a glove waves under his right eye (`wave_*`, glove_art turned upright) and «Привет, привет!» floats over his
+head; `caption()` is ticked from update(), not from meal_tick).
 main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
 is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
 Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
