@@ -573,6 +573,9 @@ static void close_app(void)
     sh.open = -1;
 }
 
+static void (*on_open)(void);
+void shell_on_open(void (*before_open)(void)) { on_open = before_open; }
+
 static void open_app(int i)
 {
     if (sh.style == MENU_LIST && group_owner(i)) { /* the list turns into the group */
@@ -582,6 +585,7 @@ static void open_app(int i)
     }
     lv_obj_t *old = sh.open >= 0 ? sh.app_scr : NULL; /* jumping from one app straight into another */
     close_app();
+    if (on_open) on_open();
     sh.open = i;
     sh.app_scr = lv_obj_create(NULL);
     th_screen(sh.app_scr);

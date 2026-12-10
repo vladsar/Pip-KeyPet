@@ -21,6 +21,9 @@ void shell_back(void);                                  /* in an app that does n
 /* the host's settings, for the pull-down shade (shade.c): brightness 10..100 % and keeping the changes; without them
    (the simulators) the shade keeps its own brightness and saves nothing */
 void shell_on_settings(int (*bright_get)(void), void (*bright_set)(int pct), void (*save)(void));
+/* called (in the UI task) right before an app opens: the firmware frees «Привет»'s speech model there, so the app gets
+   the PSRAM it held; nothing in the simulators */
+void shell_on_open(void (*before_open)(void));
 
 /* ---------- for the apps ---------- */
 typedef struct {

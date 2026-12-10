@@ -231,6 +231,10 @@ static lv_obj_t *plain_image(lv_obj_t *scr)
     return o;
 }
 
+/* the fish frames (~1.4 MB of PSRAM): drawn at every opening and freed on closing, since «Привет»'s speech model
+   needs that memory back when Pip is on screen */
+static lv_draw_buf_t *frames[N_FISH][2][NF + 2];
+
 void aquarium_open(lv_obj_t *scr)
 {
     memset(&aq, 0, sizeof aq);
@@ -240,7 +244,7 @@ void aquarium_open(lv_obj_t *scr)
     lv_obj_t *bg = plain_image(scr);
     lv_image_set_src(bg, &aq.bg_dsc);
     lv_obj_set_pos(bg, 0, 0);
-    static lv_draw_buf_t *bubbles[3], *frames[N_FISH][2][NF + 2]; /* drawn once, kept */
+    static lv_draw_buf_t *bubbles[3]; /* drawn once, kept (small) */
     for (int s = 0; s < 3; s++) aq.bub_img[s] = bubbles[s] ? bubbles[s] : (bubbles[s] = bubble_img(8 + s * 4));
     for (int i = N_FISH - 1; i >= 0; i--) { /* far first: drawn behind */
         fish_t *f = &aq.f[i];
@@ -287,5 +291,11 @@ void aquarium_open(lv_obj_t *scr)
 
 void aquarium_close(void)
 {
-    if (aq.timer) lv_timer_delete(aq.timer), aq.timer = NULL; /* the screen and its images go with the app; the frames stay */
+    if (aq.timer) lv_timer_delete(aq.timer), aq.timer = NULL; /* the screen and its images go with the app */
+    for (int i = 0; i < N_FISH; i++) /* the screen may still be drawn while it slides away: no fish on it, then free */
+        if (aq.f[i].img) lv_image_set_src(aq.f[i].img, NULL);
+    for (int i = 0; i < N_FISH; i++)
+        for (int side = 0; side < 2; side++)
+            for (int k = 0; k < NF + 2; k++)
+                if (frames[i][side][k]) lv_draw_buf_destroy(frames[i][side][k]), frames[i][side][k] = NULL;
 }
