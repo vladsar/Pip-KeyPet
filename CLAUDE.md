@@ -113,8 +113,8 @@ it listens it runs above the face worker (a recogniser that falls behind drops a
 (also in the 5 s log while the mic is on), `hello thr 0.3` sets the threshold;
 «привет» is command 1 as MultiNet phonemes (`PRIVET[]`: P R IH/IY V (Y) EH T… in ESP-SR's one-letter ARPAbet code,
 tool/multinet_g2p.py; English spellings only caught an English accent) plus hello / hi pip / hey pip by spelling →
-`pip_hello()` (PIP_HAPPY "hello", no sound, both hands wave under his eyes (`wave_*`, `hand_art` = a right hand palm on,
-mirrored for the left) and «Привет, привет!» floats over his head; `caption()` is ticked from update(), not meal_tick).
+`pip_hello()` (PIP_HAPPY "hello", no sound, his right hand waves under his eye, the viewer's left (`wave_*`,
+`hand_art` = a right hand palm on; `WAVE_HANDS` 2 adds the left, mirrored) and «Привет, привет!» floats over his head; `caption()` is ticked from update(), not meal_tick).
 main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
 is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
 Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
