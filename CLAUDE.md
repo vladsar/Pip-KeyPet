@@ -57,6 +57,12 @@ main.c `tz_load/tz_keep`); the clock itself is lost on a chip reset (no RTC in u
 Dark screen = sleeping chip (always, not only eco): main.c releases its PM locks, the chip drops to 80 MHz and
 light-sleeps between wakeups (LVGL every 50 ms, the speaker's I2S closed); Bluetooth uses modem sleep on the main XTAL.
 Light sleep isolates pins unless listed in `pm_keep_pins()`; with a USB host on the debug port it never light-sleeps.
+Anything that keeps a PM lock or wakes the chip often while dark empties the battery: an open I2S (the mic) once kept
+it awake all night, 100 % to 1 % in 6 h with the screen dark 99 % of the time (the `bat` log). So, dark: the mic is off
+(`pip_mic_wanted()` needs a lit screen), the gyro is off, the sensors run at 25 Hz, LVGL at 10 Hz, the panel task
+4 Hz, the audio and mic tasks 10 and 4 Hz; `ble_lit()`: advertising every 1022.5 ms (152.5 ms lit) and the links ask
+for 30..60 ms with latency 4 (iOS's limits). The panel only gets DISPOFF: the CO5300 driver's sleep goes to deep
+standby and wakes through a reset and the full init (~0.9 s) — measure before using it.
 `pm` dumps who holds the chip awake. Energy saving (`pip_eco`): ≤20 fps, no tilt in the gaze, no breath/bang listening (main.c closes the mic when `pip_mic_wanted()`
 is false), BLE off the air while the screen sleeps (`ble_quiet`). `bat [clear]` dumps the battery log (`@B`, a row a minute
 in the `storage` partition at 64 KB) — the panel's dev tab saves it as CSV, for measuring what a charge lasts.
