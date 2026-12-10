@@ -59,6 +59,6 @@ jobs:
           # пока шла сборка, в main мог прийти ещё коммит: встать поверх него и толкнуть снова
           for i in 1 2 3; do
             git push && exit 0
-            git fetch --deepen=50 origin main && git rebase origin/main || exit 1
+            git fetch --deepen=50 origin main && git rebase --autostash origin/main || exit 1
           done
           exit 1
