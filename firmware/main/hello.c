@@ -24,9 +24,16 @@
 #include <string.h>
 
 static const char *TAG = "hello";
-static const char *const SPELLINGS[] = {"privet", "pree vet", "pree vyet", "pri vet", "privyet", "pre vet", "pree yet",
-                                        /* English greetings too: they say hello as well, and show the path works */
-                                        "hello", "hello pip", "hi pip", "hey pip"};
+/* «привет» [prʲɪˈvʲet] straight as MultiNet7 phonemes (ARPAbet in ESP-SR's one-letter code, tool/multinet_g2p.py:
+   P R B V T Y as is, IH g, IY m, AH c, EH f, EY d): the English letter-to-sound rules made "privet" sound English, and
+   it only answered to an English accent. Each variant needs a grapheme of its own (MultiNet keys commands by it). */
+static const char *const PRIVET[][2] = {
+    {"privet ih eh", "PRgVfT"},   {"privet iy eh", "PRmVfT"},   {"privet ih yeh", "PRgVYfT"}, {"privet iy yeh", "PRmVYfT"},
+    {"privet ah eh", "PRcVfT"},   {"privet ih ey", "PRgVdT"},   {"privet iy ey", "PRmVdT"},   {"privet b ih", "BRgVfT"},
+    {"privet b iy y", "BRmVYfT"}, {"privet no r", "PgVfT"},     {"privet no t", "PRgVf"},     {"privet iy no t", "PRmVYf"},
+};
+/* and English greetings by their spelling: they say hello as well */
+static const char *const SPELLINGS[] = {"hello", "hello pip", "hi pip", "hey pip", "privet", "pree vet"};
 #define LISTEN_MS 3000
 #define PREROLL 10  /* chunks kept from before the voice (~0.3 s) */
 #define HELLO_PSRAM_NEED (3300 * 1024) /* MultiNet7 takes ~2920 KB of PSRAM (Espressif's benchmark), plus room */
@@ -114,6 +121,8 @@ static bool load(void) /* under lock */
     if (!md) { st.state = "no model"; return false; }
     esp_mn_commands_alloc(mn, md);
     esp_mn_commands_clear();
+    for (unsigned i = 0; i < sizeof PRIVET / sizeof PRIVET[0]; i++)
+        if (esp_mn_commands_phoneme_add(1, PRIVET[i][0], PRIVET[i][1]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", PRIVET[i][1]);
     for (unsigned i = 0; i < sizeof SPELLINGS / sizeof SPELLINGS[0]; i++)
         if (esp_mn_commands_add(1, SPELLINGS[i]) != ESP_OK) ESP_LOGW(TAG, "not taken: %s", SPELLINGS[i]);
     esp_mn_error_t *err = esp_mn_commands_update();
