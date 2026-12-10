@@ -672,6 +672,7 @@ static void phone_take(uint16_t conn)
     ble_gattc_exchange_mtu(b.conn, NULL, NULL);
     ble_gap_security_initiate(b.conn); /* bonded: just encrypts; new: the pairing dialog on the phone */
     advertise();                       /* the debug page may still come */
+    if (slow) link_params(b.conn);     /* came back in the night: let the link idle at once */
 }
 static void claim_phone(struct ble_npl_event *ev) { (void)ev; if (pending != BLE_HS_CONN_HANDLE_NONE) phone_take(pending); }
 
@@ -918,6 +919,32 @@ static void bt_act(int what)
 }
 
 static bool up, quiet; /* the host started; asleep in energy saving: off the air */
+static bool slow;      /* the screen is dark: advertise rarely, the links may idle (latency) */
+
+/* iOS's rules for a peripheral's request: min >= 15 ms, max >= min + 15 ms, latency <= 30, timeout 2..6 s,
+   max * (latency + 1) <= 2 s and three times that under the timeout. Dark: 30..60 ms, skipping 4 events when idle
+   (the radio wakes ~3 times a second, a notification waits at most 0.3 s); lit: 15..30 ms, every event. */
+static void link_params(uint16_t conn)
+{
+    if (conn == BLE_HS_CONN_HANDLE_NONE) return;
+    struct ble_gap_upd_params p = slow ? (struct ble_gap_upd_params){.itvl_min = 24, .itvl_max = 48, .latency = 4, .supervision_timeout = 400}
+                                       : (struct ble_gap_upd_params){.itvl_min = 12, .itvl_max = 24, .latency = 0, .supervision_timeout = 400};
+    ble_gap_update_params(conn, &p);
+}
+
+void ble_lit(bool lit)
+{
+    if (!up || slow == !lit) return;
+    slow = !lit;
+    if (!quiet && ble_gap_adv_active()) ble_gap_adv_stop(), advertise(); /* again, at the new pace */
+    link_params(b.conn);
+    if (host_conn != BLE_HS_CONN_HANDLE_NONE && slow) link_params(host_conn); /* lit, the remote asks for its own fast link */
+    if (host_conn != BLE_HS_CONN_HANDLE_NONE && !slow) {
+        struct ble_gap_upd_params p = {.itvl_min = 6, .itvl_max = 12, .latency = 0, .supervision_timeout = 400};
+        ble_gap_update_params(host_conn, &p);
+    }
+    ESP_LOGI(TAG, "%s", slow ? "dark: advertising every second, links may idle" : "lit: advertising fast, links every event");
+}
 
 void ble_quiet(bool q)
 {
@@ -943,7 +970,10 @@ static void advertise(void)
     ble_gap_adv_set_data(adv, sizeof adv);
     ble_gap_adv_rsp_set_data(rsp, sizeof rsp);
     if (ble_gap_adv_active()) return;
-    struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN};
+    /* Apple's recommended steps: 152.5 ms lit (found at once), 1022.5 ms dark (the iPhone still comes back in a second
+       or two); NimBLE's default was 30..60 ms, all the time, even with every link up */
+    uint16_t itvl = slow ? 1636 : 244; /* units of 0.625 ms */
+    struct ble_gap_adv_params p = {.conn_mode = BLE_GAP_CONN_MODE_UND, .disc_mode = BLE_GAP_DISC_MODE_GEN, .itvl_min = itvl, .itvl_max = itvl + 16};
     int rc = ble_gap_adv_start(b.own_addr, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
     if (rc) ESP_LOGW(TAG, "advertising failed: %d", rc);
 }

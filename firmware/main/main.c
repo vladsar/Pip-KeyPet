@@ -418,12 +418,17 @@ static void sensors_task(void *arg)
     int64_t last = esp_timer_get_time(), last_log = last, last_save = last;
     int boot_prev = 1;
     float mic_peak = 0;
+    bool gyro_on = true;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(20));
+        /* lit: 50 Hz; dark, every wakeup costs: 25 Hz still counts steps and catches a quick press of the bottom key
+           (the top one waits latched in the PMU) */
+        bool dark = panel_want == 0;
+        vTaskDelay(pdMS_TO_TICKS(dark ? 40 : 20));
         int64_t now = esp_timer_get_time();
         float dt = (now - last) / 1e6f, a[3], g[3];
         last = now;
         int boot = gpio_get_level(BOOT_GPIO);
+        if (imu && gyro_on == dark) gyro_on = !dark, qmi_write(QMI_CTRL7, gyro_on ? 0x03 : 0x01); /* only apps use it, lit */
         bool have_a = imu && qmi_read(a, g), pwr = power && pmu_pwr_pressed();
 
         ui_lock();
@@ -443,7 +448,7 @@ static void sensors_task(void *arg)
         if (boot_prev && !boot) shell_button(PIP_BTN_BOOT);
         if (!boot_prev && boot) shell_button_up(PIP_BTN_BOOT); /* let go: the remote scrolls while it is held */
         if (pwr) shell_button(PIP_BTN_PWR);
-        if (power && now - last_bat > 2000000) last_bat = now, pmu_battery();
+        if (power && now - last_bat > (dark ? 10000000 : 2000000)) last_bat = now, pmu_battery();
         theme_keep();
         dial_keep();
         tz_keep();
@@ -454,7 +459,7 @@ static void sensors_task(void *arg)
         ui_unlock();
         boot_prev = boot;
         if (quiet != ble_off) ble_off = quiet, ble_quiet(quiet);
-        if (lit_held != (panel_want > 0)) lit_held = panel_want > 0, pm_lit(lit_held);
+        if (lit_held != (panel_want > 0)) lit_held = panel_want > 0, pm_lit(lit_held), ble_lit(lit_held);
         lit += panel_want > 0, ticks++;
         if (now - last_batlog > 60000000) last_batlog = now, batlog_put(lit * 100 / ticks), lit = ticks = 0;
 
@@ -516,7 +521,7 @@ static void mic_task(void *arg)
                 ESP_LOGI(TAG, "microphone %s", open ? "on" : "off");
             }
         }
-        if (!open) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+        if (!open) { vTaskDelay(pdMS_TO_TICKS(250)); k = -1; continue; } /* shut: ask again in a quarter second, no sooner */
         if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE);
         else vTaskDelay(pdMS_TO_TICKS(20));
     }
@@ -539,7 +544,7 @@ static void audio_task(void *arg)
         if (!voice_busy()) {
             /* an open I2S keeps the chip awake: shut it while dark and silent (and the mic, sharing it, is shut) */
             if (open && !panel_want && !mic_on()) esp_codec_dev_close(spk), open = false;
-            vTaskDelay(pdMS_TO_TICKS(20));
+            vTaskDelay(pdMS_TO_TICKS(panel_want ? 20 : 100)); /* dark: a sound may start 0.1 s late, the chip sleeps more */
             continue;
         }
         if (!open) open = true, esp_codec_dev_open(spk, &fs), esp_codec_dev_set_out_vol(spk, 70);
@@ -637,7 +642,7 @@ static void rows_out(int y1, int y2, const uint16_t *src)
 static void panel_task(void *arg)
 {
     for (;;) {
-        bool req = xSemaphoreTake(stream_req, pdMS_TO_TICKS(50)) == pdTRUE;
+        bool req = xSemaphoreTake(stream_req, pdMS_TO_TICKS(panel_lit ? 50 : 250)) == pdTRUE; /* a frame to send wakes it anyway */
         if (panel_want != panel_lit || bright_changed) { /* on or off: from here, so nothing else talks to the panel meanwhile */
             bright_changed = false;
             int was = panel_lit;
@@ -704,8 +709,9 @@ static void lvgl_task(void *arg)
         ui_lock();
         uint32_t wait = lv_timer_handler();
         ui_unlock();
-        /* Pip's tick asks every 4 ms; dark, nothing is drawn, so 20 times a second lets the chip sleep between */
-        uint32_t cap = panel_lit ? 10 : 50;
+        /* Pip's tick asks every 4 ms; dark, nothing is drawn: 10 times a second is enough to live on and to notice a
+           finger (it lights him up), and the chip sleeps between */
+        uint32_t cap = panel_lit ? 10 : 100;
         if (!panel_lit) wait = cap;
         vTaskDelay(pdMS_TO_TICKS(wait < 1 ? 1 : wait > cap ? cap : wait));
     }
