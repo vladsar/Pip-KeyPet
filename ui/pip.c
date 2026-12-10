@@ -724,16 +724,16 @@ static void caption_tick(float dt)
 #define WAVE_HANDS 1        /* he waves his right hand (the viewer's left); 2 adds the left, the same picture mirrored */
 static struct {
     lv_obj_t *img[2];       /* [0] his right hand (the viewer's left), [1] his left: the same picture, mirrored */
-    bool on;
+    bool on, up;            /* up: «руки вверх!» - both hands up and shaking, not a wave */
     float t;
 } wv;
 
-static void wave_start(void)
+static bool hands_make(int n)
 {
-    for (int i = 0; i < WAVE_HANDS; i++) {
+    for (int i = 0; i < n; i++) {
         if (wv.img[i]) continue;
         lv_draw_buf_t *b = lv_draw_buf_create(WAVE_PX, WAVE_PX, LV_COLOR_FORMAT_ARGB8888, 0);
-        if (!b) return;
+        if (!b) return false;
         for (int y = 0; y < WAVE_PX; y++)
             for (int x = 0; x < WAVE_PX; x++)
                 memcpy(b->data + y * b->header.stride + x * 4, hand_art + (y * hand_art_size + (i ? WAVE_PX - 1 - x : x)) * 4, 4);
@@ -743,19 +743,48 @@ static void wave_start(void)
         int wrist = WAVE_PX * 56 / 100; /* the cuff sits a little right of the middle in the picture */
         lv_image_set_pivot(wv.img[i], i ? WAVE_PX - wrist : wrist, WAVE_PX - 4); /* they swing at the wrist */
     }
-    for (int i = 0; i < WAVE_HANDS; i++) lv_obj_move_foreground(wv.img[i]), lv_obj_remove_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
-    wv.on = true, wv.t = 0;
+    for (int i = 0; i < 2; i++)
+        if (wv.img[i]) lv_obj_add_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < n; i++) lv_obj_move_foreground(wv.img[i]), lv_obj_remove_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
+    return true;
+}
+
+static void wave_start(void)
+{
+    if (!hands_make(WAVE_HANDS)) return;
+    wv.on = true, wv.up = false, wv.t = 0;
+}
+
+#define UP_S 3.6f           /* «руки вверх»: this long with his hands up, shaking */
+#define UP_DX 128
+
+static void hands_up_tick(float t)
+{
+    float end = WAVE_IN + UP_S + WAVE_OUT;
+    float in = fminf(1, t / 0.18f), out = fminf(1, (end - t) / WAVE_OUT), e = 1 - (1 - in) * (1 - in); /* up at once: a fright */
+    float rise = (1 - e) * 150 + (1 - out) * 80;
+    for (int i = 0; i < 2; i++) {
+        float side = i ? 1 : -1;
+        float shake = sinf(t * 55 + i * 1.7f) * 3.5f + sinf(t * 31 + i) * 2; /* px: trembling */
+        lv_image_set_rotation(wv.img[i], (int32_t)(side * (10 + sinf(t * 47 + i * 2) * 3) * 10)); /* palms up, a little out */
+        lv_obj_set_pos(wv.img[i], (int32_t)(SCR / 2 + side * UP_DX + shake) - WAVE_PX / 2,
+                       WAVE_Y - WAVE_PX + (int32_t)(rise + sinf(t * 43 + i) * 2.5f));
+        lv_obj_set_style_opa(wv.img[i], (lv_opa_t)(fminf(in, out) * 255), 0);
+    }
+    s.glance_x = SCR / 2 + sinf(t * 9) * 40, s.glance_y = SCR / 2, s.glance_left = 0.2f; /* eyes darting */
 }
 
 static void wave_tick(float dt)
 {
     if (!wv.on) return;
-    float t = wv.t += dt, end = WAVE_IN + WAVE_S + WAVE_OUT;
+    float t = wv.t += dt, end = WAVE_IN + (wv.up ? UP_S : WAVE_S) + WAVE_OUT;
     if (t >= end || s.dark) {
         wv.on = false;
-        for (int i = 0; i < WAVE_HANDS; i++) lv_obj_add_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
+        for (int i = 0; i < 2; i++)
+            if (wv.img[i]) lv_obj_add_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
         return;
     }
+    if (wv.up) { hands_up_tick(t); return; }
     float in = fminf(1, t / WAVE_IN), out = fminf(1, (end - t) / WAVE_OUT), e = 1 - (1 - in) * (1 - in);
     float rise = (1 - e) * 130 + (1 - out) * 70;                    /* up from under the rim, and back down */
     float swing = t > WAVE_IN ? sinf((t - WAVE_IN) * 2 * 3.14159f * 1.8f) * 22 : 0; /* degrees, ~2 waves a second */
@@ -1003,7 +1032,7 @@ static void gloves_tick(float dt)
         }
     }
     float gy = ml.gone >= 0 && ml.result == PIP_DISGUSTED ? MEAL_Y : ml.y; /* refused: they let it drop and stay put */
-    for (int i = 0; i < WAVE_HANDS; i++) {
+    for (int i = 0; i < 2; i++) { /* both gloves hold the food */
         float side = i ? 1 : -1;
         float gx = ml.gone >= 0 ? SCR / 2 : ml.x;
         lv_obj_set_pos(ml.glove[i], (int32_t)(gx + side * off) - GLOVE / 2, (int32_t)(gy + dy) - GLOVE / 2);
@@ -1171,6 +1200,19 @@ void pip_palm(void)
     memcpy(pw.g, pw.lp, sizeof pw.g);
 }
 
+/* «Руки вверх!» or «пиу-пиу» (the board's speech recognition): a fright - both hands up, palms out, shaking, eyes wide
+   with fear, for UP_S (more than 3 s); no sound */
+void pip_hands_up(void)
+{
+    if (ml.on || tk.on) return;
+    light_up();
+    pip_panel_close();
+    if (!hands_make(2)) return;
+    wv.on = true, wv.up = true, wv.t = 0;
+    react(PIP_AFRAID, WAVE_IN + UP_S, "hands up");
+    s.squash.v -= 6; /* a start */
+}
+
 /* ---------- he asks for food himself: hungry and looking at you, now and then a thought bubble with a food in it
    rises over his head, his eyes plead and «Кушать хочу!» shows under them; a tap on the bubble feeds him that ---------- */
 #define BEG_BELOW 0.5f      /* food under this: hungry enough to ask (every wake leaves him at most wake_food 0.5) */
@@ -1301,7 +1343,7 @@ static void update(float dt)
     wave_tick(dt);
     beg_tick(dt);
     caption_tick(dt); /* here, not in meal_tick: before the first meal that one returns early */
-    spring(&s.lift, pnl.root || ml.on || tk.on ? LIFT : bg.on ? -BEG_DROP : 0, 60, 0.8f, dt);
+    spring(&s.lift, pnl.root || ml.on || tk.on || (wv.on && wv.up) ? LIFT : bg.on ? -BEG_DROP : 0, 60, 0.8f, dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
     s.shakes = fmaxf(0, s.shakes - dt / 20); /* three shakes within about a minute */
