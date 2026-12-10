@@ -38,7 +38,7 @@ tools/pipdebug.sh                 # debug page http://localhost:8765 (USB, or th
 - The debug server holds the USB port: stop it before `flash.sh`.
 - Editing `firmware/sdkconfig.defaults` does nothing until `firmware/sdkconfig` is deleted (or edit both).
 - Generators: `tools/fonts.sh` (theme fonts from assets/fonts), `tools/png2c.py` (pictures from assets/art into
-  `ui/*_art.c`, e.g. `python3 tools/png2c.py assets/art/glove.png ui/glove_art.c glove_art 80`; declared in `ui/art.h`),
+  `ui/*_art.c`, e.g. `python3 tools/png2c.py assets/art/glove.png ui/glove_art.c glove_art 80`, hand.png → hand_art 112; declared in `ui/art.h`),
   `tools/aqua2c.py` (assets/art/aqua → ui/aqua_bg.c, aqua_fish.c, aqua_front.c; split so each stays under the web
   uploader's 3.8 MB), `tools/release.sh` (the public firmware for the panel:
   `docs/firmware/firmware.js`, built with `KEYPET_PUBLIC=1` in `firmware/build-release`).
@@ -111,9 +111,10 @@ below 0x1000000 — it took ota_1's place, there is no OTA; so it is a part of f
 on screen, and only for 3 s after the level rises above the room (with a 0.3 s pre-roll, levelled by a small AGC); while
 it listens it runs above the face worker (a recogniser that falls behind drops audio). Debug `hello` prints its state
 (also in the 5 s log while the mic is on), `hello thr 0.3` sets the threshold;
-«привет» is several English spellings of command 1 (plus hello / hi pip / hey pip) → `pip_hello()` (PIP_HAPPY "hello",
-no sound, a glove waves under his right eye (`wave_*`, glove_art turned upright) and «Привет, привет!» floats over his
-head; `caption()` is ticked from update(), not from meal_tick).
+«привет» is command 1 as MultiNet phonemes (`PRIVET[]`: P R IH/IY V (Y) EH T… in ESP-SR's one-letter ARPAbet code,
+tool/multinet_g2p.py; English spellings only caught an English accent) plus hello / hi pip / hey pip by spelling →
+`pip_hello()` (PIP_HAPPY "hello", no sound, both hands wave under his eyes (`wave_*`, `hand_art` = a right hand palm on,
+mirrored for the left) and «Привет, привет!» floats over his head; `caption()` is ticked from update(), not meal_tick).
 main.c `touch_read`: two or more contacts far apart held 0.5 s → `pip_palm()` (dark now); until every contact lifts it
 is no touch. Partitions: one 6 MB app slot, `model` 6 MB at 0x620000, storage.
 Memory: MultiNet takes ~3 MB PSRAM and ~27 KB internal and does not check its allocations (it crashed every boot when
