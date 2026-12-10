@@ -60,6 +60,8 @@ _, st = run("0:E1 0.1:V35 0.5:Q", 1.5)
 ok &= check("energy saving: no listening, blowing does nothing", st["reaction"] != "blown" and st["mic"] == "0" and st["eco"] == "1", st)
 _, st = run("0.1:V35", 0.5)
 ok &= check("without it the mic is wanted", st["mic"] == "1" and st["eco"] == "0", st)
+_, st = run("0.3:a0,0,-1", 3.0)  # face down: the screen sleeps
+ok &= check("dark screen: the mic is off even without energy saving (an open mic keeps the chip awake)", st["display"] == "0" and st["mic"] == "0" and st["eco"] == "0", st)
 
 _, st = run("0.3:S 1.3:S", 1.6)
 ok &= check("shake -> dizzy", st["mood"] == "dizzy", st)
