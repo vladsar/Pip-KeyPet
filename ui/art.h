@@ -4,6 +4,8 @@
 
 extern const int glove_art_size; /* a white cartoon glove, the cuff on the left, holding something by its right side */
 extern const uint8_t glove_art[];
+extern const int hand_art_size; /* an open white glove waving: a right hand, palm on, the cuff at the bottom */
+extern const uint8_t hand_art[];
 
 /* the aquarium (tools/aqua2c.py from assets/art/aqua) */
 extern const uint8_t aqua_bg[];             /* 466 x 466 RGB565 */

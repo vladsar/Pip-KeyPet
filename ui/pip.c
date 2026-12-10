@@ -691,37 +691,37 @@ static void caption_tick(float dt)
     if (left <= 0 || s.dark) cap.secs = 0, lv_obj_add_flag(cap.o, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* someone said «Привет» (the board's speech recognition, firmware/main/hello.c): he waves a glove at you, hops, and
+/* someone said «Привет» (the board's speech recognition, firmware/main/hello.c): he waves his hand at you, hops, and
    «Привет, привет!» floats over his head; no sound */
-#define WAVE_PX 112         /* the waving glove */
-#define WAVE_X (SCR / 2 + 112)
-#define WAVE_Y 418          /* its cuff, low on the viewer's right, under his eye */
+#define WAVE_PX 112         /* hand_art_size: an open white glove, a right hand seen palm on */
+#define WAVE_DX 100         /* the cuff this far from the middle, low under his eye */
+#define WAVE_Y 430
 #define WAVE_IN 0.35f
 #define WAVE_S 2.4f         /* waving */
 #define WAVE_OUT 0.35f
+#define WAVE_HANDS 1        /* he waves his right hand (the viewer's left); 2 adds the left, the same picture mirrored */
 static struct {
-    lv_obj_t *img;
+    lv_obj_t *img[2];       /* [0] his right hand (the viewer's left), [1] his left: the same picture, mirrored */
     bool on;
     float t;
 } wv;
 
 static void wave_start(void)
 {
-    if (!wv.img) { /* the meal's glove, bigger, turned so the fingers point up (the cuff below) */
+    for (int i = 0; i < WAVE_HANDS; i++) {
+        if (wv.img[i]) continue;
         lv_draw_buf_t *b = lv_draw_buf_create(WAVE_PX, WAVE_PX, LV_COLOR_FORMAT_ARGB8888, 0);
         if (!b) return;
         for (int y = 0; y < WAVE_PX; y++)
-            for (int x = 0; x < WAVE_PX; x++) { /* the source glove's fingers point right: rotate a quarter turn left */
-                int sx = (WAVE_PX - 1 - y) * glove_art_size / WAVE_PX, sy = x * glove_art_size / WAVE_PX;
-                memcpy(b->data + y * b->header.stride + x * 4, glove_art + (sy * glove_art_size + sx) * 4, 4);
-            }
-        wv.img = lv_image_create(lv_obj_get_parent(s.canvas));
-        lv_image_set_src(wv.img, b);
-        lv_obj_remove_flag(wv.img, LV_OBJ_FLAG_CLICKABLE);
-        lv_image_set_pivot(wv.img, WAVE_PX / 2, WAVE_PX - 6); /* it swings at the wrist */
+            for (int x = 0; x < WAVE_PX; x++)
+                memcpy(b->data + y * b->header.stride + x * 4, hand_art + (y * hand_art_size + (i ? WAVE_PX - 1 - x : x)) * 4, 4);
+        wv.img[i] = lv_image_create(lv_obj_get_parent(s.canvas));
+        lv_image_set_src(wv.img[i], b);
+        lv_obj_remove_flag(wv.img[i], LV_OBJ_FLAG_CLICKABLE);
+        int wrist = WAVE_PX * 56 / 100; /* the cuff sits a little right of the middle in the picture */
+        lv_image_set_pivot(wv.img[i], i ? WAVE_PX - wrist : wrist, WAVE_PX - 4); /* they swing at the wrist */
     }
-    lv_obj_move_foreground(wv.img);
-    lv_obj_remove_flag(wv.img, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < WAVE_HANDS; i++) lv_obj_move_foreground(wv.img[i]), lv_obj_remove_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
     wv.on = true, wv.t = 0;
 }
 
@@ -729,14 +729,21 @@ static void wave_tick(float dt)
 {
     if (!wv.on) return;
     float t = wv.t += dt, end = WAVE_IN + WAVE_S + WAVE_OUT;
-    if (t >= end || s.dark) { wv.on = false, lv_obj_add_flag(wv.img, LV_OBJ_FLAG_HIDDEN); return; }
+    if (t >= end || s.dark) {
+        wv.on = false;
+        for (int i = 0; i < WAVE_HANDS; i++) lv_obj_add_flag(wv.img[i], LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
     float in = fminf(1, t / WAVE_IN), out = fminf(1, (end - t) / WAVE_OUT), e = 1 - (1 - in) * (1 - in);
-    float rise = (1 - e) * 120 + (1 - out) * 60;                     /* up from under the rim, and back down */
-    float swing = t > WAVE_IN ? sinf((t - WAVE_IN) * 2 * 3.14159f * 1.8f) * 24 : 0; /* degrees, ~2 waves a second */
-    lv_image_set_rotation(wv.img, (int32_t)(swing * 10) + 120);      /* leaning out a little, away from his face */
-    lv_obj_set_pos(wv.img, WAVE_X - WAVE_PX / 2, WAVE_Y - WAVE_PX + 6 + (int32_t)rise);
-    lv_obj_set_style_opa(wv.img, (lv_opa_t)(fminf(in, out) * 255), 0);
-    s.glance_x = WAVE_X - 40, s.glance_y = WAVE_Y - 60, s.glance_left = 0.2f; /* he looks at his own hand, then at you */
+    float rise = (1 - e) * 130 + (1 - out) * 70;                    /* up from under the rim, and back down */
+    float swing = t > WAVE_IN ? sinf((t - WAVE_IN) * 2 * 3.14159f * 1.8f) * 22 : 0; /* degrees, ~2 waves a second */
+    for (int i = 0; i < WAVE_HANDS; i++) {
+        float side = i ? 1 : -1; /* mirrored: they swing out and in together */
+        lv_image_set_rotation(wv.img[i], (int32_t)(side * (swing + 8) * 10));
+        lv_obj_set_pos(wv.img[i], (int32_t)(SCR / 2 + side * WAVE_DX) - WAVE_PX / 2, WAVE_Y - WAVE_PX + (int32_t)rise);
+        lv_obj_set_style_opa(wv.img[i], (lv_opa_t)(fminf(in, out) * 255), 0);
+    }
+    s.glance_x = SCR / 2, s.glance_y = SCR / 2 + 20, s.glance_left = 0.2f; /* he looks at you */
     if (t > WAVE_IN + 0.5f && t < WAVE_IN + 0.55f) s.squash.v -= 3.5f, s.head_pitch.v -= 1; /* a second hop */
 }
 
@@ -974,7 +981,7 @@ static void gloves_tick(float dt)
         }
     }
     float gy = ml.gone >= 0 && ml.result == PIP_DISGUSTED ? MEAL_Y : ml.y; /* refused: they let it drop and stay put */
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < WAVE_HANDS; i++) {
         float side = i ? 1 : -1;
         float gx = ml.gone >= 0 ? SCR / 2 : ml.x;
         lv_obj_set_pos(ml.glove[i], (int32_t)(gx + side * off) - GLOVE / 2, (int32_t)(gy + dy) - GLOVE / 2);
