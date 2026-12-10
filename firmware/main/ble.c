@@ -93,6 +93,11 @@ static void ui_link_off(void *a) { (void)a; phone_link(PHONE_OFF, 0); }
 static void ui_link_on(void *a) { (void)a; phone_link(PHONE_ON, 0); }
 static void ui_link_pair(void *a) { phone_link(PHONE_PAIRING, *(uint32_t *)a); }
 
+/* What the iPhone may send. The owner wants neither: no subscription, so the phone sends nothing and the radio and the
+   chip are not woken for it (the link stays: the time, pairing, the panel). 1 brings them back, with their menu items. */
+#define WATCH_NOTIFICATIONS 0 /* ANCS: notifications and calls */
+#define WATCH_MUSIC 0         /* AMS: the player */
+
 /* ---------- ANCS: notifications ---------- */
 #define Q_MAX 24
 static struct { uint32_t uid; uint8_t category; bool quiet; } q[Q_MAX]; /* waiting for their attributes */
@@ -382,20 +387,20 @@ static void step(void)
         case 4: started = find_svc(&CTS.u); break;
         case 5: started = find_chrs(); break;
         /* Data Source before Notification Source, as Apple asks: no reply may be missed */
-        case 6: started = find_cccd(b.ds, ancs_end); break;
-        case 7: started = subscribe(); break;
-        case 8: started = find_cccd(b.ns, ancs_end); break;
-        case 9: started = subscribe(); break;
-        case 10: started = find_cccd(b.eu, ams_end); break;
-        case 11: started = subscribe(); break;
+        case 6: started = WATCH_NOTIFICATIONS && find_cccd(b.ds, ancs_end); break;
+        case 7: started = WATCH_NOTIFICATIONS && subscribe(); break;
+        case 8: started = WATCH_NOTIFICATIONS && find_cccd(b.ns, ancs_end); break;
+        case 9: started = WATCH_NOTIFICATIONS && subscribe(); break;
+        case 10: started = WATCH_MUSIC && find_cccd(b.eu, ams_end); break;
+        case 11: started = WATCH_MUSIC && subscribe(); break;
         case 12: { /* the player's state and volume */
             static const uint8_t player[] = {0, 1, 2};
-            started = b.eu && !ble_gattc_write_flat(b.conn, b.eu, player, sizeof player, on_written, NULL);
+            started = WATCH_MUSIC && b.eu && !ble_gattc_write_flat(b.conn, b.eu, player, sizeof player, on_written, NULL);
             break;
         }
         case 13: { /* the track's artist, title and duration */
             static const uint8_t track[] = {2, 0, 2, 3};
-            started = b.eu && !ble_gattc_write_flat(b.conn, b.eu, track, sizeof track, on_written, NULL);
+            started = WATCH_MUSIC && b.eu && !ble_gattc_write_flat(b.conn, b.eu, track, sizeof track, on_written, NULL);
             break;
         }
         case 14: started = b.lt && !ble_gattc_read(b.conn, b.lt, on_read, &b.lt); break;

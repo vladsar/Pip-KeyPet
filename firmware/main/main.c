@@ -878,6 +878,7 @@ void app_main(void)
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_REFR_READY, NULL);
     lv_display_add_event_cb(disp, refr_cb, LV_EVENT_RENDER_START, NULL);
     shell_create();
+    shell_on_settings(settings_brightness, settings_bright, settings_save); /* the pull-down shade changes and keeps them */
     pip_wake_up(); /* out of black, sleepy, a shake */
     if (DEV_MODE) pip_dev(true);
     pet_load();
