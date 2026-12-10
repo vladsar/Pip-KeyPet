@@ -666,9 +666,12 @@ static void caption(const char *text, uint32_t color, float secs)
     if (!cap.o) {
         cap.o = lv_label_create(lv_obj_get_parent(s.canvas));
         lv_obj_remove_flag(cap.o, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_width(cap.o, 300); /* centred lines in a fixed box: a content-sized label kept the first line's width */
+        lv_label_set_long_mode(cap.o, LV_LABEL_LONG_MODE_WRAP);
     }
     lv_obj_set_style_text_font(cap.o, th->body, 0); /* the theme's font: it has the Cyrillic */
     lv_obj_set_style_text_color(cap.o, lv_color_hex(color), 0);
+    lv_obj_set_style_text_align(cap.o, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(cap.o, text);
     lv_obj_move_foreground(cap.o);
     lv_obj_remove_flag(cap.o, LV_OBJ_FLAG_HIDDEN);
@@ -679,20 +682,72 @@ static void caption_tick(float dt)
 {
     if (!cap.o || cap.secs <= 0) return;
     float age = cap.age += dt, left = cap.secs - age;
+    int lines = 1;
+    for (const char *c = lv_label_get_text(cap.o); *c; c++) lines += *c == '\n';
+    int top = lines > 1 ? 30 : 62; /* two lines start higher, over his head */
     float u = fminf(1, age / 0.25f) * fminf(1, left / 0.5f);
     lv_obj_set_style_opa(cap.o, (lv_opa_t)(fmaxf(0, u) * 255), 0);
-    lv_obj_align(cap.o, LV_ALIGN_TOP_MID, 0, 62 + (int)(sinf(age * 6) * 4) - (int)(age * 6));
+    lv_obj_set_pos(cap.o, (SCR - 300) / 2, top + (int)(sinf(age * 6) * 4) - (int)(age * 6)); /* the box is 300 wide */
     if (left <= 0 || s.dark) cap.secs = 0, lv_obj_add_flag(cap.o, LV_OBJ_FLAG_HIDDEN);
 }
 
-/* someone said «Привет» (the board's speech recognition, firmware/main/hello.c): a glad hop, the word back, no sound */
+/* someone said «Привет» (the board's speech recognition, firmware/main/hello.c): he waves a glove at you, hops, and
+   «Привет, привет!» floats over his head; no sound */
+#define WAVE_PX 112         /* the waving glove */
+#define WAVE_X (SCR / 2 + 112)
+#define WAVE_Y 418          /* its cuff, low on the viewer's right, under his eye */
+#define WAVE_IN 0.35f
+#define WAVE_S 2.4f         /* waving */
+#define WAVE_OUT 0.35f
+static struct {
+    lv_obj_t *img;
+    bool on;
+    float t;
+} wv;
+
+static void wave_start(void)
+{
+    if (!wv.img) { /* the meal's glove, bigger, turned so the fingers point up (the cuff below) */
+        lv_draw_buf_t *b = lv_draw_buf_create(WAVE_PX, WAVE_PX, LV_COLOR_FORMAT_ARGB8888, 0);
+        if (!b) return;
+        for (int y = 0; y < WAVE_PX; y++)
+            for (int x = 0; x < WAVE_PX; x++) { /* the source glove's fingers point right: rotate a quarter turn left */
+                int sx = (WAVE_PX - 1 - y) * glove_art_size / WAVE_PX, sy = x * glove_art_size / WAVE_PX;
+                memcpy(b->data + y * b->header.stride + x * 4, glove_art + (sy * glove_art_size + sx) * 4, 4);
+            }
+        wv.img = lv_image_create(lv_obj_get_parent(s.canvas));
+        lv_image_set_src(wv.img, b);
+        lv_obj_remove_flag(wv.img, LV_OBJ_FLAG_CLICKABLE);
+        lv_image_set_pivot(wv.img, WAVE_PX / 2, WAVE_PX - 6); /* it swings at the wrist */
+    }
+    lv_obj_move_foreground(wv.img);
+    lv_obj_remove_flag(wv.img, LV_OBJ_FLAG_HIDDEN);
+    wv.on = true, wv.t = 0;
+}
+
+static void wave_tick(float dt)
+{
+    if (!wv.on) return;
+    float t = wv.t += dt, end = WAVE_IN + WAVE_S + WAVE_OUT;
+    if (t >= end || s.dark) { wv.on = false, lv_obj_add_flag(wv.img, LV_OBJ_FLAG_HIDDEN); return; }
+    float in = fminf(1, t / WAVE_IN), out = fminf(1, (end - t) / WAVE_OUT), e = 1 - (1 - in) * (1 - in);
+    float rise = (1 - e) * 120 + (1 - out) * 60;                     /* up from under the rim, and back down */
+    float swing = t > WAVE_IN ? sinf((t - WAVE_IN) * 2 * 3.14159f * 1.8f) * 24 : 0; /* degrees, ~2 waves a second */
+    lv_image_set_rotation(wv.img, (int32_t)(swing * 10) + 120);      /* leaning out a little, away from his face */
+    lv_obj_set_pos(wv.img, WAVE_X - WAVE_PX / 2, WAVE_Y - WAVE_PX + 6 + (int32_t)rise);
+    lv_obj_set_style_opa(wv.img, (lv_opa_t)(fminf(in, out) * 255), 0);
+    s.glance_x = WAVE_X - 40, s.glance_y = WAVE_Y - 60, s.glance_left = 0.2f; /* he looks at his own hand, then at you */
+    if (t > WAVE_IN + 0.5f && t < WAVE_IN + 0.55f) s.squash.v -= 3.5f, s.head_pitch.v -= 1; /* a second hop */
+}
+
 void pip_hello(void)
 {
     light_up();
     pet_event(&s.pet, PET_STROKE); /* being greeted is a little love; it makes up a sulk too */
-    react(PIP_HAPPY, 2.6f, "hello");
+    react(PIP_HAPPY, WAVE_IN + WAVE_S + WAVE_OUT, "hello");
     s.squash.v -= 5, s.head_pitch.v -= 1.2f;
-    caption("Привет!", 0xFFFFFF, 2.6f);
+    wave_start();
+    caption("Привет,\nпривет!", 0xFFFFFF, WAVE_IN + WAVE_S + WAVE_OUT); /* two lines: one is wider than the top of the round screen */
 }
 
 /* ---------- the meal: two white gloves (nobody in them) bring a cookie under his eyes and he munches it, bite by
@@ -937,7 +992,6 @@ static void meal_tick(float dt)
         if (ml.hearts[i].life > 0) ml.hearts[i].vy *= 1 - dt * 0.8f, ml.hearts[i].x += sinf(s.t * 5 + i) * 18 * dt;
     animate(ml.hearts, N_HEARTS, dt);
     thanks_tick(dt);
-    caption_tick(dt);
     gloves_tick(dt);
     if (ml.chew > 0 && (ml.chew -= dt) <= 0) say(FOODS[ml.food].chew);
     if (!ml.on) return;
@@ -1094,6 +1148,8 @@ static void update(float dt)
     panel_tick(dt);
     meal_tick(dt);
     tickle_tick(dt);
+    wave_tick(dt);
+    caption_tick(dt); /* here, not in meal_tick: before the first meal that one returns early */
     spring(&s.lift, pnl.root || ml.on || tk.on ? LIFT : 0, 60, 0.8f, dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
