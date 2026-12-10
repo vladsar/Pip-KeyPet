@@ -251,6 +251,7 @@ void *pip_pet(void) { return &s.pet; }
 static void say(int sound)
 {
     if (sound < 0 || !FEAT(PIP_F_VOICE)) return;
+    if (parrot_on()) return; /* the parrot listens: any sound of his own would be heard as a phrase and parroted back, forever */
     voice_say(sound);
     s.last_voice = s.t;
 }

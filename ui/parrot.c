@@ -8,7 +8,7 @@
 #define PRE_MS 250   /* kept from just before the voice, so its first sound is not cut */
 #define END_MS 700   /* this much quiet ends the phrase */
 #define MIN_MS 250   /* shorter: a click, not a word */
-#define COOL_MS 350  /* after playing: the room's echo of it is not a new phrase */
+#define COOL_MS 600  /* after any sound of his (the parrot's or another): its tail in the I2S buffers and the room is not a phrase */
 #define SPEED 1.55f  /* faster and higher: a squeaky little voice */
 
 static struct {
@@ -44,17 +44,44 @@ int parrot_state(void)
 float parrot_level(void) { return pr.state == PARROT_PLAY ? voice_pcm_level() : pr.level; }
 int parrot_count(void) { return pr.count; }
 
+/* made loud: the mics hear a voice a step away at a few hundred of 32768. DC out, the quiet between words gated
+   down (it is mostly the room's hiss, which the gain would bring up too), the peak to full scale (up to x60), then a
+   soft compressor that lifts the quieter syllables ~10 dB: as loud as his own chirps, or louder */
+static void loud(int16_t *b, int n)
+{
+    double sum = 0;
+    for (int i = 0; i < n; i++) sum += b[i];
+    int dc = (int)(sum / n), peak = 1;
+    for (int i = 0; i < n; i++) {
+        int v = b[i] - dc;
+        b[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        peak = abs(b[i]) > peak ? abs(b[i]) : peak;
+    }
+    const int B = 160; /* 10 ms blocks */
+    float gate = 1, thr = fmaxf(pr.floor * 2.2f, 90);
+    for (int a = 0; a < n; a += B) {
+        int m = n - a < B ? n - a : B;
+        float e = 0;
+        for (int i = 0; i < m; i++) e += (float)b[a + i] * b[a + i];
+        float want = sqrtf(e / m) > thr ? 1 : 0.12f, step = (want - gate) / m;
+        for (int i = 0; i < m; i++) gate += step, b[a + i] = (int16_t)(b[a + i] * gate);
+    }
+    float g = fminf(60, 1.0f / peak), D = 3; /* x in -1..1, then y = x(1+D)/(1+D|x|): 1 stays 1, 0.1 becomes 0.31 */
+    for (int i = 0; i < n; i++) {
+        float x = b[i] * g, y = x * (1 + D) / (1 + D * fabsf(x));
+        b[i] = (int16_t)(fmaxf(-1, fminf(1, y)) * 31000);
+    }
+}
+
 static void finish(void)
 {
     int tail = pr.quiet - pr.rate * 150 / 1000; /* keep a breath of the quiet after it */
     if (tail > 0) pr.len -= tail;
     if (pr.voiced < pr.rate * MIN_MS / 1000 || pr.len <= 0) { pr.state = PARROT_LISTEN, pr.len = 0; return; }
-    int peak = 1;
-    for (int i = 0; i < pr.len; i++) peak = abs(pr.buf[i]) > peak ? abs(pr.buf[i]) : peak;
-    float gain = fminf(12, 22000.0f / peak); /* the mics are quiet: bring it up to a speaking level */
+    loud(pr.buf, pr.len);
     pr.count++;
     pr.state = PARROT_PLAY;
-    voice_play_pcm(pr.buf, pr.len, SPEED, gain);
+    voice_play_pcm(pr.buf, pr.len, SPEED, 1);
 }
 
 void parrot_feed(const int16_t *s, int n, int rate)
@@ -64,6 +91,12 @@ void parrot_feed(const int16_t *s, int n, int rate)
     pr.rate = rate;
     if (st == PARROT_PLAY) { /* its own voice comes back through the mics: not listening meanwhile */
         if (!voice_pcm_playing()) pr.state = PARROT_LISTEN, pr.cool = rate * COOL_MS / 1000, pr.len = 0, pr.pre_n = 0;
+        return;
+    }
+    if (voice_busy()) { /* any other sound from the speaker (a tick, a chirp): deaf to it and to its tail, and what it
+                           spilled into a phrase being recorded throws that phrase away */
+        pr.cool = rate * COOL_MS / 1000, pr.pre_n = 0;
+        if (st == PARROT_REC) pr.state = PARROT_LISTEN, pr.len = 0;
         return;
     }
     float e = 0;

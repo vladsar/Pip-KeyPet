@@ -177,7 +177,7 @@ const char *voice_name(int sound)
 bool voice_render(int16_t *out, int n)
 {
     if (pb.on) { /* the parrot: the recording resampled faster (higher), with the mics' quietness made up */
-        float vol = fmaxf(v.volume, 0.6f), e = 0; /* asked to talk back: never silent */
+        float vol = fminf(1, fmaxf(v.volume, 0.6f) * 1.25f), e = 0; /* asked to talk back: never silent, full at 0.8 */
         for (int k = 0; k < n; k++) {
             int i = (int)pb.pos;
             float y = 0;
@@ -186,7 +186,7 @@ bool voice_render(int16_t *out, int n)
                 y = (pb.pcm[i] * (1 - f) + pb.pcm[i + 1] * f) / 32768.0f * pb.gain * vol;
                 pb.pos += pb.step;
             } else pb.on = false;
-            y = y / (1 + fabsf(y));
+            y = fmaxf(-1, fminf(1, y)); /* parrot.c already compressed it to full scale: no soft clip halving it */
             out[k] = (int16_t)(y * 32000);
             e += y * y;
         }
