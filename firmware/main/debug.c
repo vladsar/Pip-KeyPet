@@ -258,7 +258,7 @@ static void command(char *line)
     if (!strcmp(c, "pm")) { esp_pm_dump_locks(stdout); return; } /* who keeps the chip awake */
     if (!strcmp(c, "hello")) { /* «Привет»: what the recogniser does; "hello thr 0.3" sets its threshold */
         if (n > 2 && !strcmp(arg[1], "thr")) hello_threshold(a2);
-        char s[256];
+        char s[320];
         hello_status(s, sizeof s);
         put(s), put("\n");
         return;

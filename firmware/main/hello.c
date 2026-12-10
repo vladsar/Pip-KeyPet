@@ -8,6 +8,7 @@
 #include "board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "esp_mn_iface.h"
 #include "esp_mn_models.h"
 #include "esp_mn_speech_commands.h"
@@ -36,6 +37,7 @@ static struct {
     float floor, rms_max, gain, thr;
     int gates, heard, drops, chunks;
     char last[64];
+    char models[48];  /* what the loader found: "count:last name" */
 } st = {.state = "loading", .floor = 300, .gain = 1, .thr = 0.25f};
 
 void hello_feed(const int16_t *s, int n)
@@ -54,9 +56,9 @@ void hello_threshold(float t)
 
 void hello_status(char *out, int n)
 {
-    snprintf(out, n, "hello: %s, %s, room %.0f, loudest %.0f, gain %.1f, thr %.2f, voices %d, heard %d, dropped %d, chunks %d, last \"%s\"",
+    snprintf(out, n, "hello: %s, %s, room %.0f, loudest %.0f, gain %.1f, thr %.2f, voices %d, heard %d, dropped %d, chunks %d, last \"%s\", models %s",
              st.state, on ? "listening" : "off (needs his face lit, Слух on, no eco)", st.floor, st.rms_max, st.gain, st.thr, st.gates,
-             st.heard, st.drops, st.chunks, st.last);
+             st.heard, st.drops, st.chunks, st.last, st.models);
     st.rms_max = 0;
 }
 
@@ -69,11 +71,28 @@ static void level(int16_t *buf, int n, float rms) /* a slow AGC to a steady spea
     }
 }
 
+static void models_report(srmodel_list_t *models) /* what the loader saw, next to what the flash holds */
+{
+    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "model");
+    uint8_t head[40] = {0};
+    if (part) esp_partition_read(part, 0, head, sizeof head);
+    ESP_LOGI(TAG, "model partition %s at 0x%lx: %02x %02x %02x %02x '%.8s' / loader: %d models", part ? "found" : "missing",
+             part ? (unsigned long)part->address : 0, head[0], head[1], head[2], head[3], (char *)head + 4,
+             models ? models->num : -1);
+    for (int i = 0; models && i < models->num && i < 8; i++)
+        ESP_LOGI(TAG, "  model %d: '%s'", i, models->model_name[i] ? models->model_name[i] : "(null)");
+    snprintf(st.models, sizeof st.models, "%d:%s", models ? models->num : -1,
+             models && models->num > 0 && models->model_name[models->num - 1] ? models->model_name[models->num - 1] : "-");
+}
+
 static void hello_task(void *arg)
 {
     (void)arg;
     srmodel_list_t *models = esp_srmodel_init("model");
     char *name = models ? esp_srmodel_filter(models, ESP_MN_PREFIX, ESP_MN_ENGLISH) : NULL;
+    models_report(models);
+    for (int i = 0; !name && models && i < models->num; i++) /* the filter missed it: take any MultiNet by hand */
+        if (models->model_name[i] && strncmp(models->model_name[i], "mn", 2) == 0) name = models->model_name[i];
     mn = name ? esp_mn_handle_from_name(name) : NULL;
     md = mn ? mn->create(name, 6000) : NULL;
     if (!md) {
@@ -132,7 +151,7 @@ static void hello_task(void *arg)
         esp_mn_state_t r = mn->detect(md, buf);
         if (r == ESP_MN_STATE_DETECTED) {
             esp_mn_results_t *res = mn->get_results(md);
-            snprintf(st.last, sizeof st.last, "%s %.2f", res->num ? res->string : "?", res->num ? res->prob[0] : 0);
+            snprintf(st.last, sizeof st.last, "%.40s %.2f", res->num ? res->string : "?", res->num ? res->prob[0] : 0);
             ESP_LOGI(TAG, "heard: %s", st.last);
             if (res->num > 0 && res->command_id[0] == 1) {
                 st.heard++;

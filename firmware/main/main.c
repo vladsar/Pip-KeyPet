@@ -488,7 +488,7 @@ static void sensors_task(void *arg)
             refr_worst = face_worst = 0;
             if (mic_on()) {
                 ESP_LOGI(TAG, "mic: %.0f dB, loudest %.0f dB in 5 s%s", mic_db(), mic_peak, mic_blowing() ? ", blowing" : "");
-                char hs[256];
+                char hs[320];
                 hello_status(hs, sizeof hs);
                 ESP_LOGI(TAG, "%s", hs);
             }
