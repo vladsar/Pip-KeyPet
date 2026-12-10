@@ -78,6 +78,8 @@ static struct {
 static void advertise(void);
 static void step(void);
 static void key(uint8_t bits);
+static bool slow; /* the screen is dark: advertise rarely, the links may idle (latency); see ble_lit */
+static void link_params(uint16_t conn);
 static void host_take(uint16_t conn);
 static uint16_t pair_conn = BLE_HS_CONN_HANDLE_NONE; /* the connection the numeric comparison is for */
 
@@ -919,7 +921,6 @@ static void bt_act(int what)
 }
 
 static bool up, quiet; /* the host started; asleep in energy saving: off the air */
-static bool slow;      /* the screen is dark: advertise rarely, the links may idle (latency) */
 
 /* iOS's rules for a peripheral's request: min >= 15 ms, max >= min + 15 ms, latency <= 30, timeout 2..6 s,
    max * (latency + 1) <= 2 s and three times that under the timeout. Dark: 30..60 ms, skipping 4 events when idle
