@@ -56,6 +56,7 @@ void pip_pet_rebase(int64_t now); /* the clock jumped (a made-up time replaced b
 void pip_imu(float ax, float ay, float az, float dt); /* accelerometer in g, device axes, see imu.h */
 void pip_button(int id);                          /* short press of a side button */
 void pip_meet(void);
+void pip_beg(void);                               /* he asks for food now (he does it himself when hungry): a bubble with a food, tap it to feed him */
 void pip_hello(void);                             /* «Привет» was heard: he is glad and says it back over his eyes (no sound) */
 void pip_palm(void);                              /* a palm covers the screen: it goes dark at once */                              /* hand him to someone: he decides if he likes them */
 bool pip_display_on(void);                        /* false: lying face down, the screen may go dark (nothing is drawn) */

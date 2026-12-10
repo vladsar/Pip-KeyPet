@@ -549,7 +549,9 @@ static void effects(int fx, float dt)
 
 /* ---------- the action panel: hold the face still, round buttons come up under the eyes ---------- */
 #define HOLD_MS 650        /* a still finger this long on the face opens it */
-#define PANEL_Y 368        /* the buttons' centres */
+#define PANEL_R 160        /* the buttons sit on a half circle round the middle, along the bottom of the round glass */
+#define PANEL_STEP (N_ACTS > 1 ? fminf(60.0f, 150.0f / (N_ACTS - 1)) : 0) /* degrees between buttons, centred straight down */
+#define PANEL_Y (SCR / 2 + PANEL_R) /* where he looks while it is open */
 #define BTN_D 72
 #define BTN_ICON 48
 #define PANEL_IDLE_S 8.0f  /* left alone, it goes */
@@ -559,6 +561,7 @@ static int food_offered = -1; /* the panel's offer, eaten when its button is pre
 static int food_pick(void);
 static void icon_food(uint32_t *px, int w, int h) { doodle_food(food_offered, px, w, h, NULL, 0, 1); } /* what he will get */
 static void tickle_start(float x, float y);
+static int beg_wants(void);
 
 /* what the panel offers, a round button each: one line here is one more button */
 static const struct {
@@ -590,30 +593,49 @@ bool pip_panel_close(void)
 }
 
 static void panel_outside(lv_event_t *e) { (void)e; pip_panel_close(); }
+static float panel_angle(int i) { return (90 - (i - (N_ACTS - 1) / 2.0f) * PANEL_STEP) * 3.14159f / 180; } /* 0 = right, y down; the first on the left */
 static void panel_pick(lv_event_t *e)
 {
     int i = (int)(intptr_t)lv_event_get_user_data(e);
-    float x = lv_obj_get_x(pnl.btn[i]) + BTN_D / 2.0f;
+    float a = panel_angle(i);
     pip_panel_close();
-    acts[i].run(x, PANEL_Y);
+    acts[i].run(SCR / 2 + cosf(a) * PANEL_R, SCR / 2 + sinf(a) * PANEL_R);
 }
-static void slide(void *o, int32_t v) { lv_obj_set_style_translate_y(o, v, 0); }
+static void slide(void *o, int32_t v) /* out from under the rim, along the radius */
+{
+    float a = panel_angle((int)(intptr_t)lv_obj_get_user_data(o));
+    lv_obj_set_style_translate_x(o, (int32_t)(cosf(a) * v), 0);
+    lv_obj_set_style_translate_y(o, (int32_t)(sinf(a) * v), 0);
+}
 
 static void panel_open(void)
 {
     if (pnl.root) return;
-    food_offered = food_pick(); /* today's offer, a surprise each time */
+    food_offered = beg_wants(); /* what he is asking for, or a surprise each time */
     lv_obj_t *r = pnl.root = lv_obj_create(lv_obj_get_parent(s.canvas)); /* built anew each time: the theme may have changed */
     lv_obj_remove_style_all(r);
     lv_obj_set_size(r, SCR, SCR);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(r, panel_outside, LV_EVENT_PRESSED, NULL);
+    lv_obj_t *track = lv_arc_create(r); /* the half circle the buttons sit on, faint, along the bottom of the glass */
+    lv_obj_remove_style_all(track);
+    lv_obj_set_size(track, 2 * PANEL_R, 2 * PANEL_R);
+    lv_obj_center(track);
+    int half = (int)((N_ACTS - 1) * PANEL_STEP / 2 + 28); /* a little past the outer buttons */
+    lv_arc_set_bg_angles(track, 90 - half, 90 + half);
+    lv_obj_set_style_arc_width(track, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(track, lv_color_hex(0x343434), LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(track, true, LV_PART_MAIN);
+    lv_obj_set_style_arc_opa(track, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_remove_flag(track, LV_OBJ_FLAG_CLICKABLE);
     for (int i = 0; i < N_ACTS; i++) {
-        int cx = (int)(SCR / 2 + (i - (N_ACTS - 1) / 2.0f) * 96);
+        float ang = panel_angle(i);
+        int cx = (int)lroundf(SCR / 2 + cosf(ang) * PANEL_R), cy = (int)lroundf(SCR / 2 + sinf(ang) * PANEL_R);
         lv_obj_t *b = pnl.btn[i] = lv_obj_create(r);
         lv_obj_remove_style_all(b);
+        lv_obj_set_user_data(b, (void *)(intptr_t)i);
         lv_obj_set_size(b, BTN_D, BTN_D);
-        lv_obj_set_pos(b, cx - BTN_D / 2, PANEL_Y - BTN_D / 2);
+        lv_obj_set_pos(b, cx - BTN_D / 2, cy - BTN_D / 2);
         lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(b, lv_color_hex(acts[i].disc), 0);
@@ -1149,6 +1171,127 @@ void pip_palm(void)
     memcpy(pw.g, pw.lp, sizeof pw.g);
 }
 
+/* ---------- he asks for food himself: hungry and looking at you, now and then a thought bubble with a food in it
+   rises over his head, his eyes plead and «Кушать хочу!» shows under them; a tap on the bubble feeds him that ---------- */
+#define BEG_BELOW 0.5f      /* food under this: hungry enough to ask (every wake leaves him at most wake_food 0.5) */
+#define BEG_FIRST 15.0f     /* s on screen, hungry, before the first ask */
+#define BEG_EVERY 150.0f    /* then about this often (±60 s) while he stays hungry */
+#define BEG_S 7.0f          /* one ask lasts this long, unless he is fed */
+#define BEG_DROP 34.0f      /* his face sinks a little: room for the bubble over it */
+#define BUBBLE_R 50
+#define BUBBLE_X (SCR / 2)
+#define BUBBLE_Y 62
+#define BEG_ICON 64
+static struct {
+    lv_obj_t *root, *bubble, *dot[2], *icon, *text;
+    lv_draw_buf_t *pic;
+    bool on;
+    int food;
+    float t, wait; /* wait: s of hungry time on screen until the next ask */
+} bg = {.wait = BEG_FIRST};
+
+static void beg_end(void)
+{
+    if (!bg.on) return;
+    bg.on = false;
+    lv_obj_add_flag(bg.root, LV_OBJ_FLAG_HIDDEN);
+    bg.wait = BEG_EVERY + frand(-60, 60);
+}
+
+static void beg_fed(lv_event_t *e) /* a tap on the bubble: that food, from where it was dreamt of */
+{
+    (void)e;
+    if (!bg.on) return;
+    food_offered = bg.food;
+    beg_end();
+    meal_start(BUBBLE_X, BUBBLE_Y);
+}
+
+static lv_obj_t *beg_disc(lv_obj_t *parent, int r)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, 2 * r, 2 * r);
+    lv_obj_set_style_radius(o, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(o, lv_color_hex(0xF4F4F4), 0);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    return o;
+}
+
+static int beg_wants(void) { return bg.on ? bg.food : food_pick(); }
+
+void pip_beg(void)
+{
+    if (bg.on || ml.on || tk.on || wv.on || s.pet.asleep) return;
+    pip_panel_close();
+    lv_obj_t *parent = lv_obj_get_parent(s.canvas);
+    if (!bg.root) {
+        bg.root = lv_obj_create(parent); /* only the bubble takes touches: the rest of his face stays his */
+        lv_obj_remove_style_all(bg.root);
+        lv_obj_set_size(bg.root, SCR, SCR);
+        lv_obj_remove_flag(bg.root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_remove_flag(bg.root, LV_OBJ_FLAG_CLICKABLE);
+        static const int dots[2][3] = {{BUBBLE_X + 8, 152, 6}, {BUBBLE_X - 4, 128, 9}}; /* x, y, r: up between his eyes */
+        for (int i = 0; i < 2; i++) {
+            bg.dot[i] = beg_disc(bg.root, dots[i][2]);
+            lv_obj_set_pos(bg.dot[i], dots[i][0] - dots[i][2], dots[i][1] - dots[i][2]);
+        }
+        bg.bubble = beg_disc(bg.root, BUBBLE_R);
+        lv_obj_add_flag(bg.bubble, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(bg.bubble, 16);
+        lv_obj_add_event_cb(bg.bubble, beg_fed, LV_EVENT_CLICKED, NULL);
+        bg.pic = lv_draw_buf_create(BEG_ICON, BEG_ICON, LV_COLOR_FORMAT_ARGB8888, 0);
+        bg.icon = lv_image_create(bg.bubble);
+        lv_obj_remove_flag(bg.icon, LV_OBJ_FLAG_CLICKABLE);
+        bg.text = lv_label_create(bg.root);
+        lv_obj_set_style_text_color(bg.text, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_text_font(bg.text, th->body, 0);
+        lv_label_set_text(bg.text, "Кушать хочу!");
+    }
+    bg.food = food_pick();
+    if (bg.pic) {
+        lv_draw_buf_clear(bg.pic, NULL);
+        doodle_food(bg.food, (uint32_t *)bg.pic->data, BEG_ICON, BEG_ICON, NULL, 0, 1);
+        lv_image_set_src(bg.icon, NULL), lv_image_set_src(bg.icon, bg.pic); /* drawn anew: LVGL caches by source */
+    }
+    lv_obj_center(bg.icon);
+    lv_obj_move_foreground(bg.root);
+    lv_obj_remove_flag(bg.root, LV_OBJ_FLAG_HIDDEN);
+    bg.on = true, bg.t = 0;
+    light_up();
+    react(PIP_SAD, BEG_S, "begging"); /* puppy eyes */
+    say(VOICE_SAD);
+}
+
+static void beg_tick(float dt)
+{
+    bool here = !s.dark && lv_obj_get_screen(s.canvas) == lv_screen_active();
+    if (!bg.on) {
+        bool free = here && !pnl.root && !ml.on && !tk.on && !wv.on && !s.pet.asleep && !s.touching;
+        if (free && s.pet.food < BEG_BELOW && (bg.wait -= dt) <= 0) pip_beg();
+        else if (s.pet.food >= BEG_BELOW) bg.wait = fmaxf(bg.wait, BEG_FIRST); /* fed: the next hunger starts over */
+        return;
+    }
+    float t = bg.t += dt;
+    if (t > BEG_S || !here || pnl.root || ml.on || s.react_mood != PIP_SAD) { beg_end(); return; }
+    float out = fminf(1, (BEG_S - t) / 0.4f);
+    /* the dots, then the bubble, one after another; the bubble bobs */
+    for (int i = 0; i < 2; i++) lv_obj_set_style_opa(bg.dot[i], (lv_opa_t)(fminf(1, fmaxf(0, (t - 0.15f * i) / 0.2f)) * out * 255), 0);
+    float b = fminf(1, fmaxf(0, (t - 0.35f) / 0.3f)), grow = 0.6f + 0.4f * (1 - (1 - b) * (1 - b));
+    int r = (int)(BUBBLE_R * grow);
+    lv_obj_set_size(bg.bubble, 2 * r, 2 * r);
+    lv_obj_set_pos(bg.bubble, BUBBLE_X - r, BUBBLE_Y - r + (int32_t)(sinf(t * 2.2f) * 3));
+    lv_obj_set_style_opa(bg.bubble, (lv_opa_t)(b * out * 255), 0);
+    lv_image_set_scale(bg.icon, (uint32_t)(256 * grow));
+    lv_obj_center(bg.icon);
+    lv_obj_set_style_opa(bg.text, (lv_opa_t)(fminf(1, fmaxf(0, (t - 0.6f) / 0.4f)) * out * 255), 0);
+    lv_obj_align(bg.text, LV_ALIGN_BOTTOM_MID, 0, -46);
+    s.glance_x = BUBBLE_X, s.glance_y = BUBBLE_Y, s.glance_left = 0.2f; /* he looks up at what he dreams of */
+    if (fmodf(t, 2.4f) < dt) s.squash.v -= 1.5f; /* a little bounce now and then: "please?" */
+}
+
 static void update(float dt)
 {
     power(dt);
@@ -1156,8 +1299,9 @@ static void update(float dt)
     meal_tick(dt);
     tickle_tick(dt);
     wave_tick(dt);
+    beg_tick(dt);
     caption_tick(dt); /* here, not in meal_tick: before the first meal that one returns early */
-    spring(&s.lift, pnl.root || ml.on || tk.on ? LIFT : 0, 60, 0.8f, dt);
+    spring(&s.lift, pnl.root || ml.on || tk.on ? LIFT : bg.on ? -BEG_DROP : 0, 60, 0.8f, dt);
     /* reactions */
     s.annoy = fmaxf(0, s.annoy - dt * 0.4f);
     s.shakes = fmaxf(0, s.shakes - dt / 20); /* three shakes within about a minute */
