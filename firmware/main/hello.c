@@ -24,7 +24,9 @@
 #include <string.h>
 
 static const char *TAG = "hello";
-static const char *const SPELLINGS[] = {"privet", "pree vet", "pree vyet", "pri vet", "privyet", "pre vet", "pree yet"};
+static const char *const SPELLINGS[] = {"privet", "pree vet", "pree vyet", "pri vet", "privyet", "pre vet", "pree yet",
+                                        /* English greetings too: they say hello as well, and show the path works */
+                                        "hello", "hello pip", "hi pip", "hey pip"};
 #define LISTEN_MS 3000
 #define PREROLL 10  /* chunks kept from before the voice (~0.3 s) */
 #define HELLO_PSRAM_NEED (3300 * 1024) /* MultiNet7 takes ~2920 KB of PSRAM (Espressif's benchmark), plus room */
@@ -39,7 +41,7 @@ static model_iface_data_t *md;
 static struct {
     const char *state;               /* "loading", "no model", "no memory", "ready", "released …" */
     float floor, rms_max, gain, thr;
-    int gates, heard, drops, chunks;
+    int gates, heard, drops, chunks, timeouts, quiet; /* windows MultiNet gave up on / that ran out silent */
     char last[64];
     char models[48];  /* what the loader found: "count:last name" */
     char mem[48];     /* what the model took, or why it is not loaded */
@@ -61,8 +63,8 @@ void hello_threshold(float t)
 
 void hello_status(char *out, int n)
 {
-    snprintf(out, n, "hello: %s, %s, room %.0f, loudest %.0f, gain %.1f, thr %.2f, voices %d, heard %d, dropped %d, chunks %d, last \"%s\", models %s, %s",
-             st.state, on ? "listening" : "off (needs his face lit, Слух on, no eco)", st.floor, st.rms_max, st.gain, st.thr, st.gates,
+    snprintf(out, n, "hello: %s, %s, room %.0f, loudest %.0f, gain %.1f, thr %.2f, voices %d (timeout %d, no result %d), heard %d, dropped %d, chunks %d, last \"%s\", models %s, %s",
+             st.state, on ? "listening" : "off (needs his face lit, Слух on, no eco)", st.floor, st.rms_max, st.gain, st.thr, st.gates, st.timeouts, st.quiet,
              st.heard, st.drops, st.chunks, st.last, st.models, st.mem);
     st.rms_max = 0;
 }
@@ -194,7 +196,7 @@ static void hello_task(void *arg)
         float rms = sqrtf(e / chunk);
         st.rms_max = fmaxf(st.rms_max, rms);
         if (left <= 0) {
-            if (rms > fmaxf(st.floor * 2.5f, 250)) { /* a voice: listen, starting with what came just before it */
+            if (rms > fmaxf(st.floor * 3, 120)) { /* a voice: listen, starting with what came just before it */
                 left = LISTEN_MS * rate / 1000 / chunk, st.gates++;
                 vTaskPrioritySet(NULL, PRIO_LISTEN);
                 xSemaphoreTake(lock, portMAX_DELAY);
@@ -228,7 +230,8 @@ static void hello_task(void *arg)
                 ESP_LOGI(TAG, "heard: %s", st.last);
                 hello = res->num > 0 && res->command_id[0] == 1;
                 left = 0;
-            } else if (r == ESP_MN_STATE_TIMEOUT) left = 0;
+            } else if (r == ESP_MN_STATE_TIMEOUT) left = 0, st.timeouts++;
+            else if (left <= 0) st.quiet++;
             if (left <= 0) mn->clean(md);
         }
         xSemaphoreGive(lock);
