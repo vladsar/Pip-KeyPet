@@ -45,7 +45,7 @@ static struct {
     char last[64];
     char models[48];  /* what the loader found: "count:last name" */
     char mem[48];     /* what the model took, or why it is not loaded */
-} st = {.state = "loading", .floor = 300, .gain = 1, .thr = 0.25f};
+} st = {.state = "loading", .floor = 300, .gain = 8, .thr = 0.15f};
 
 void hello_feed(const int16_t *s, int n)
 {
@@ -69,9 +69,9 @@ void hello_status(char *out, int n)
     st.rms_max = 0;
 }
 
-static void level(int16_t *buf, int n, float rms) /* a slow AGC to a steady speaking level */
+static void level(int16_t *buf, int n, float rms) /* a slow AGC to a steady speaking level (the mics are quiet: x30 at most) */
 {
-    if (rms > 200) st.gain += (fminf(10, fmaxf(1, 3000 / rms)) - st.gain) * 0.15f;
+    if (rms > 100) st.gain += (fminf(30, fmaxf(1, 3000 / rms)) - st.gain) * 0.15f;
     for (int i = 0; i < n; i++) {
         float v = buf[i] * st.gain;
         buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
