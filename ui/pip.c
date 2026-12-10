@@ -263,6 +263,7 @@ static void react(int mood, float secs, const char *name)
     static const struct { const char *name; int sound; } said[] = {
         {"yum", VOICE_NOM}, {"charging", VOICE_NOM}, {"blown", VOICE_OH}, {"too full", VOICE_BURP}, {"dislikes you", VOICE_HMPH}, {"time's up", VOICE_ALARM},
         {"fed up", VOICE_GROWL}, {"pet", VOICE_PURR}, {"meet", VOICE_HM}, {"face down", VOICE_YAWN}, {"won", VOICE_HAPPY}, {"lost", VOICE_SAD},
+        {"hello", -1}, /* he answers in words over his eyes, silently */
     };
     for (unsigned i = 0; i < sizeof said / sizeof said[0]; i++)
         if (!strcmp(name, said[i].name)) { say(said[i].sound); return; }
@@ -549,8 +550,8 @@ static void effects(int fx, float dt)
 /* ---------- the action panel: hold the face still, round buttons come up under the eyes ---------- */
 #define HOLD_MS 650        /* a still finger this long on the face opens it */
 #define PANEL_Y 368        /* the buttons' centres */
-#define BTN_D 96
-#define BTN_ICON 64
+#define BTN_D 72
+#define BTN_ICON 48
 #define PANEL_IDLE_S 8.0f  /* left alone, it goes */
 #define LIFT 62.0f         /* the face rises this much to make room for it, and for a meal */
 
@@ -608,7 +609,7 @@ static void panel_open(void)
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(r, panel_outside, LV_EVENT_PRESSED, NULL);
     for (int i = 0; i < N_ACTS; i++) {
-        int cx = (int)(SCR / 2 + (i - (N_ACTS - 1) / 2.0f) * 140);
+        int cx = (int)(SCR / 2 + (i - (N_ACTS - 1) / 2.0f) * 96);
         lv_obj_t *b = pnl.btn[i] = lv_obj_create(r);
         lv_obj_remove_style_all(b);
         lv_obj_set_size(b, BTN_D, BTN_D);
@@ -628,10 +629,8 @@ static void panel_open(void)
         lv_image_set_src(img, pnl.icons[i]);
         lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_center(img);
-        lv_obj_t *cap = th_text(r, th->small, th->dim, acts[i].name);
-        lv_obj_align(cap, LV_ALIGN_TOP_MID, cx - SCR / 2, PANEL_Y + BTN_D / 2 + 6);
-        lv_obj_t *rise[2] = {b, cap}; /* they come up from below */
-        for (int k = 0; k < 2; k++) {
+        lv_obj_t *rise[1] = {b}; /* it comes up from below; no caption: the icon says it */
+        for (int k = 0; k < 1; k++) {
             lv_anim_t a;
             lv_anim_init(&a);
             lv_anim_set_var(&a, rise[k]);
@@ -654,6 +653,46 @@ static void panel_tick(float dt)
     if (!pnl.root) return;
     if ((pnl.idle += dt) > PANEL_IDLE_S || s.dark || lv_obj_get_screen(s.canvas) != lv_screen_active()) { pip_panel_close(); return; }
     s.glance_x = SCR / 2, s.glance_y = PANEL_Y, s.glance_left = 0.3f; /* he looks at what he is offered */
+}
+
+/* ---------- a word over his eyes ("спасибо!", "Привет!"): fades in, floats up a little, fades out ---------- */
+static struct {
+    lv_obj_t *o;
+    float age, secs;
+} cap;
+
+static void caption(const char *text, uint32_t color, float secs)
+{
+    if (!cap.o) {
+        cap.o = lv_label_create(lv_obj_get_parent(s.canvas));
+        lv_obj_remove_flag(cap.o, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_set_style_text_font(cap.o, th->body, 0); /* the theme's font: it has the Cyrillic */
+    lv_obj_set_style_text_color(cap.o, lv_color_hex(color), 0);
+    lv_label_set_text(cap.o, text);
+    lv_obj_move_foreground(cap.o);
+    lv_obj_remove_flag(cap.o, LV_OBJ_FLAG_HIDDEN);
+    cap.age = 0, cap.secs = secs;
+}
+
+static void caption_tick(float dt)
+{
+    if (!cap.o || cap.secs <= 0) return;
+    float age = cap.age += dt, left = cap.secs - age;
+    float u = fminf(1, age / 0.25f) * fminf(1, left / 0.5f);
+    lv_obj_set_style_opa(cap.o, (lv_opa_t)(fmaxf(0, u) * 255), 0);
+    lv_obj_align(cap.o, LV_ALIGN_TOP_MID, 0, 62 + (int)(sinf(age * 6) * 4) - (int)(age * 6));
+    if (left <= 0 || s.dark) cap.secs = 0, lv_obj_add_flag(cap.o, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* someone said «Привет» (the board's speech recognition, firmware/main/hello.c): a glad hop, the word back, no sound */
+void pip_hello(void)
+{
+    light_up();
+    pet_event(&s.pet, PET_STROKE); /* being greeted is a little love; it makes up a sulk too */
+    react(PIP_HAPPY, 2.6f, "hello");
+    s.squash.v -= 5, s.head_pitch.v -= 1.2f;
+    caption("Привет!", 0xFFFFFF, 2.6f);
 }
 
 /* ---------- the meal: two white gloves (nobody in them) bring a cookie under his eyes and he munches it, bite by
@@ -716,7 +755,7 @@ static struct {
     float t, x0, y0, x, y, vx, vy, kick, chew;
     float gone;    /* s since the gloves let go, < 0 while they hold it */
     float thanks;  /* s left of the grateful ending */
-    lv_obj_t *img, *glove[2], *note;
+    lv_obj_t *img, *glove[2];
     lv_draw_buf_t *buf;
     part_t crumbs[N_CRUMBS], hearts[N_HEARTS];
 } ml;
@@ -780,9 +819,6 @@ static void meal_create(lv_obj_t *parent)
     LV_ASSERT_MALLOC(h);
     doodle_heart((uint32_t *)h->data, HEART, HEART, 0xFF5C8A);
     for (int i = 0; i < N_HEARTS; i++) ml.hearts[i].o = meal_image(parent, h);
-    ml.note = lv_label_create(parent);
-    lv_obj_remove_flag(ml.note, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void hearts(int n)
@@ -807,7 +843,6 @@ static void meal_start(float x, float y)
     lv_obj_set_style_opa(ml.img, LV_OPA_COVER, 0);
     ml.on = true, ml.t = 0, ml.bites = 0, ml.kick = 0, ml.chew = 0, ml.gone = -1, ml.thanks = 0, ml.hops = 0, ml.carry = 0;
     ml.x0 = ml.x = x, ml.y0 = ml.y = y;
-    lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
     meal_draw();
     lv_obj_set_pos(ml.img, (int32_t)x - COOKIE / 2, (int32_t)y - COOKIE / 2);
     lv_obj_remove_flag(ml.img, LV_OBJ_FLAG_HIDDEN);
@@ -851,11 +886,7 @@ static void thanks_start(void)
     react(PIP_LOVE, THANKS_S, "thanks"); /* heart eyes, a blush */
     say(VOICE_LOVE);
     hearts(5);
-    lv_obj_set_style_text_font(ml.note, th->body, 0); /* the theme's font: it has the Cyrillic */
-    lv_obj_set_style_text_color(ml.note, lv_color_hex(0xFF8FB1), 0);
-    lv_label_set_text(ml.note, "спасибо!");
-    lv_obj_move_foreground(ml.note);
-    lv_obj_remove_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
+    caption("спасибо!", 0xFF8FB1, THANKS_S);
 }
 
 static void thanks_tick(float dt)
@@ -865,10 +896,7 @@ static void thanks_tick(float dt)
     ml.thanks -= dt;
     if (ml.hops < 3 && age >= ml.hops * 0.42f) s.squash.v -= 6.5f, ml.hops++; /* three happy hops */
     if (age < 1.6f && (int)lv_rand(0, 99) < (int)(dt * 600)) hearts(1);        /* and hearts keep coming a while */
-    float u = fminf(1, age / 0.25f) * fminf(1, ml.thanks / 0.5f);
-    lv_obj_set_style_opa(ml.note, (lv_opa_t)(fmaxf(0, u) * 255), 0);
-    lv_obj_align(ml.note, LV_ALIGN_TOP_MID, 0, 62 + (int)(sinf(age * 6) * 4) - (int)(age * 6));
-    if (ml.thanks <= 0 || s.dark) ml.thanks = 0, lv_obj_add_flag(ml.note, LV_OBJ_FLAG_HIDDEN);
+    if (s.dark) ml.thanks = 0;
 }
 
 /* the gloves follow the cookie, squeeze it when he bites; once they hold nothing (or he refuses) they drift apart and off */
@@ -909,6 +937,7 @@ static void meal_tick(float dt)
         if (ml.hearts[i].life > 0) ml.hearts[i].vy *= 1 - dt * 0.8f, ml.hearts[i].x += sinf(s.t * 5 + i) * 18 * dt;
     animate(ml.hearts, N_HEARTS, dt);
     thanks_tick(dt);
+    caption_tick(dt);
     gloves_tick(dt);
     if (ml.chew > 0 && (ml.chew -= dt) <= 0) say(FOODS[ml.food].chew);
     if (!ml.on) return;
@@ -1048,6 +1077,15 @@ static void power(float dt)
         s.dark = true, pw.dozed = true, pw.dim = false;
         memcpy(pw.g, pw.lp, sizeof pw.g);
     }
+}
+
+/* a palm over the screen: dark at once, as if left alone (it wakes as usual: a touch, a button, picking him up) */
+void pip_palm(void)
+{
+    if (s.dark) return;
+    pip_panel_close();
+    s.dark = true, pw.dozed = true, pw.dim = false;
+    memcpy(pw.g, pw.lp, sizeof pw.g);
 }
 
 static void update(float dt)

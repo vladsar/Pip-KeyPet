@@ -416,6 +416,12 @@ static float glyph(int icon, float x, float y)
         for (int i = 0; i < 5; i++) d = fminf(d, segment(x, y, p[i][0] * 1.1f, p[i][1] * 1.1f, p[i + 1][0] * 1.1f, p[i + 1][1] * 1.1f, 4.5f));
         return d;
     }
+    case ICON_FISH: { /* a fish swimming right, its eye cut out, a bubble above */
+        float d = fmaxf(hypotf(x - 2, y + 22) - 33, hypotf(x - 2, y - 22) - 33);           /* a lens for the body */
+        d = fminf(d, fmaxf(fmaxf(-(x + 26), x + 46), fabsf(y) - (-(x + 26)) * 0.9f - 2));    /* the tail, a wedge */
+        d = fmaxf(d, -(hypotf(x - 16, y + 3) - 4.5f));                                    /* the eye */
+        return fminf(d, ring(x - 30, y + 32, 6, 2.6f));                                   /* a bubble */
+    }
     case ICON_NOISE: { /* a sound wave as five level bars */
         static const float hs[5] = {10, 22, 34, 24, 14};
         float d = 1e9f;

@@ -7,6 +7,7 @@
 #include "pip.h"
 #include "profile.h"
 #include "shell.h"
+#include "aquarium.h"
 #include "theme.h"
 #include "voice.h"
 #include <math.h>
@@ -2604,8 +2605,9 @@ static void dc_open(lv_obj_t *scr)
 /* ================= the list: the first one sits in the middle of the honeycomb ================= */
 
 const app_t apps[] = {
-    {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close, .button = clock_button},
     {.id = "care", .name = "Пип", .icon = ICON_PIP, .color = 0x00DAC3, .open = care_open, .close = care_close},
+    {.id = "clock", .name = "Часы", .icon = ICON_CLOCK, .color = 0x0091FF, .open = clock_open, .close = clock_close, .button = clock_button},
+    {.id = "aquarium", .name = "Аквариум", .icon = ICON_FISH, .color = 0x1E88E5, .open = aquarium_open, .close = aquarium_close, .awake = true},
     {.id = "qr", .name = "Quick QR", .icon = ICON_QR, .color = 0x48484A, .open = qr_open, .close = qr_close, .awake = true},
     {.id = "noise", .name = "Шумомер", .icon = ICON_NOISE, .color = 0x34C759, .open = nz_open, .close = nz_close, .awake = true},
     {.id = "badge", .name = "Бейдж", .icon = ICON_BADGE, .color = 0x6D7CFF, .open = badge_open, .button = badge_button, .awake = true},

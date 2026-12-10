@@ -55,7 +55,9 @@ void pip_battery(int pct, bool charging); /* plugged in he eats and cheers up; u
 void pip_pet_rebase(int64_t now); /* the clock jumped (a made-up time replaced by the real one): do not age him for it */
 void pip_imu(float ax, float ay, float az, float dt); /* accelerometer in g, device axes, see imu.h */
 void pip_button(int id);                          /* short press of a side button */
-void pip_meet(void);                              /* hand him to someone: he decides if he likes them */
+void pip_meet(void);
+void pip_hello(void);                             /* «Привет» was heard: he is glad and says it back over his eyes (no sound) */
+void pip_palm(void);                              /* a palm covers the screen: it goes dark at once */                              /* hand him to someone: he decides if he likes them */
 bool pip_display_on(void);                        /* false: lying face down, the screen may go dark (nothing is drawn) */
 void pip_seen(void);                              /* someone touched him or pressed a button: after hours alone he greets or sulks */
 enum { PIP_GAME_WON, PIP_GAME_LOST, PIP_GAME_RECORD };
