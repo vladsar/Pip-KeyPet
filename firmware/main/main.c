@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "board.h"
@@ -514,6 +515,7 @@ static void mic_task(void *arg)
         if (k % 25 == 0) { /* twice a second: does anyone listen? (Pip's breath and bangs, the noise meter) */
             ui_lock();
             bool want = pip_mic_wanted() || !strcmp(shell_where(), "noise");
+            hello_listen(pip_mic_wanted() && !strcmp(shell_where(), "pip")); /* «Привет» to his face only */
             ui_unlock();
             if (want != open) {
                 if (want) open = esp_codec_dev_open(mic, &fs) == ESP_CODEC_DEV_OK, esp_codec_dev_set_in_gain(mic, MIC_GAIN_DB);
@@ -522,7 +524,7 @@ static void mic_task(void *arg)
             }
         }
         if (!open) { vTaskDelay(pdMS_TO_TICKS(250)); k = -1; continue; } /* shut: ask again in a quarter second, no sooner */
-        if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE);
+        if (esp_codec_dev_read(mic, buf, sizeof buf) == ESP_CODEC_DEV_OK) mic_feed(buf, AUDIO_RATE / 50, AUDIO_RATE), hello_feed(buf, AUDIO_RATE / 50);
         else vTaskDelay(pdMS_TO_TICKS(20));
     }
 }
@@ -693,11 +695,25 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
         return;
     }
 #endif
-    esp_lcd_touch_point_data_t p;
+    esp_lcd_touch_point_data_t p[5];
     uint8_t n = 0;
     esp_lcd_touch_read_data(lcd_touch);
-    esp_lcd_touch_get_data(lcd_touch, &p, &n, 1);
-    if (n) data->point.x = p.x, data->point.y = p.y;
+    esp_lcd_touch_get_data(lcd_touch, p, &n, 5);
+    /* a palm over the glass: two or more contacts far apart, held half a second -> the screen goes dark. Until every
+       contact is gone it is no touch at all (no taps, no petting) */
+    static int64_t palm_since;
+    static bool palm;
+    int64_t ms = esp_timer_get_time() / 1000;
+    bool wide = false;
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++) wide |= abs(p[i].x - p[j].x) + abs(p[i].y - p[j].y) > 140;
+    if (n == 0) palm = false, palm_since = 0;
+    else if (n >= 2 && wide) {
+        if (!palm_since) palm_since = ms;
+        if (!palm && ms - palm_since >= 500) palm = true, pip_palm(), ESP_LOGI(TAG, "palm: dark");
+    }
+    if (palm || (palm_since && n >= 2)) { data->state = LV_INDEV_STATE_RELEASED; return; }
+    if (n) data->point.x = p[0].x, data->point.y = p[0].y;
     data->state = n ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
@@ -892,6 +908,7 @@ void app_main(void)
     voice_init(AUDIO_RATE);
     xTaskCreate(sensors_task, "sensors", 4096, NULL, 5, NULL);
     xTaskCreate(audio_task, "audio", 4096, NULL, 6, NULL);
+    hello_start(); /* the speech model loads in the background: Pip is up before it is */
     ble_start();
     debug_start();
 }
