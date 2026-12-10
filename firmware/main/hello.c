@@ -25,6 +25,7 @@ static const char *TAG = "hello";
 static const char *const SPELLINGS[] = {"privet", "pree vet", "pree vyet", "pri vet", "privyet", "pre vet", "pree yet"};
 #define LISTEN_MS 3000
 #define PREROLL 10  /* chunks kept from before the voice (~0.3 s) */
+#define HELLO_PSRAM_NEED (3600 * 1024) /* what MultiNet7 needs, with room left for the rest */
 #define PRIO_IDLE 2
 #define PRIO_LISTEN 7 /* above the face worker (6) on core 1 */
 
@@ -94,7 +95,17 @@ static void hello_task(void *arg)
     for (int i = 0; !name && models && i < models->num; i++) /* the filter missed it: take any MultiNet by hand */
         if (models->model_name[i] && strncmp(models->model_name[i], "mn", 2) == 0) name = models->model_name[i];
     mn = name ? esp_mn_handle_from_name(name) : NULL;
+    /* MultiNet does not check its own allocations: with too little PSRAM it crashes the chip on every boot */
+    size_t psram = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), psram_all = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "psram before MultiNet: %u free, %u in one block", (unsigned)psram_all, (unsigned)psram);
+    if (mn && psram_all < HELLO_PSRAM_NEED) {
+        snprintf(st.models + strlen(st.models), sizeof st.models - strlen(st.models), " psram %uK", (unsigned)(psram_all / 1024));
+        st.state = "no memory";
+        ESP_LOGW(TAG, "only %u KB of PSRAM, MultiNet needs ~%u KB: no «Привет»", (unsigned)(psram_all / 1024), (unsigned)(HELLO_PSRAM_NEED / 1024));
+        vTaskDelete(NULL);
+    }
     md = mn ? mn->create(name, 6000) : NULL;
+    if (md) ESP_LOGI(TAG, "MultiNet took %u KB of PSRAM", (unsigned)((psram_all - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) / 1024));
     if (!md) {
         st.state = "no model";
         ESP_LOGW(TAG, "no speech model (%s): no «Привет»", name ? name : "the model partition is empty");
