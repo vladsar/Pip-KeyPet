@@ -81,15 +81,26 @@ down, free fall, steps), mic (`mic.c`: dB, blowing; a bang in `pip.c`), battery,
 games (`pip_game`), `pip_seen()` and `pip_wake_up()` (power-on intro) feed it. `pip_feature()` switches inputs off.
 Hold the face still for 0.65 s: the **action panel** (`acts[]` in pip.c: one line = one more round button,
 `pip_panel_close/shown`, a side button or a tap outside closes it, pipsim status `panel=`); the face rises (`s.lift`) to
-make room. Feeding is a scene, `meal_*`: a cookie (`doodle_cookie`, bites cut out of it) flies in, three bites and the
-rest with crumbs, chomps (squash, a dip, a blink, VOICE_NOM), then content or too full; `pip_action(PIP_ACT_FEED)`
-(the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
+make room. Feeding is a scene, `meal_*`: two empty white gloves (`doodle_glove`) bring a cookie (`doodle_cookie`, bites
+cut out of it), three bites and the rest with crumbs, each a VOICE_CRUNCH, chewing (VOICE_NOM) and a chomp (squash, a
+dip, a blink); then the gloves drift off and he is content, too full, or - hungry before it (food under
+`pet_tune.grateful`) - grateful: PIP_LOVE "thanks", hearts (`doodle_heart`), hops and «спасибо!». A cookie is
+`pet_tune.cookie` of food, so it takes a few to fill him. `pip_action(PIP_ACT_FEED)` (the care app, pipsim `F`) plays it too. Things that fly past the rim must not make the screen scrollable.
 Left alone for `pip_power()` seconds (default 30; touch, buttons, lifting him, notifications count) the screen dims, then sleeps; apps with `.awake` hold it on. Face down for 1 s the screen sleeps (`pip_display_on()`: main.c turns the panel off, pip.c stops drawing, pipsim
 renders black and prints `display=0`); turning it over or any button wakes it (that press does nothing else).
 
+**Shade** (`ui/shade.c`, on `lv_layer_top()`): a strip along the top rim (hidden on the menu and while dark) catches
+pulls: pull ≥34 px and hold 1 s → the battery peek; two pulls within 1.2 s, holding the second 0.45 s → the shade
+(battery, a brightness bar, switches: voice, mic = PIP_F_BLOW+NOISE, shake, eco), closed by a swipe up, its handle, a
+side button (`shade_close()` in shell_button) or 10 s idle. A lone quick pull in an app is still "back" (`shell_back`,
+after 0.42 s, when no second pull came). Brightness and saving come from the host (`shell_on_settings`: main.c's
+`settings_*`; the sims keep their own). pipsim status: `shade=` 0/1/2, `bright=`. Touches in that strip never reach
+Pip or the app below.
+
 **Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). `apps[]` in
-`ui/apps.c`: the first `app_count` are the menu; apps with `.group` (the games) follow and are shown by the
-list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
+`ui/apps.c`: the first `app_count` are the menu; the iPhone's apps (notify, music, camera, bt, remote) follow out of
+the menu (the owner does not want them; ble.c's `WATCH_NOTIFICATIONS`/`WATCH_MUSIC` 0 skip the ANCS/AMS subscriptions),
+then the apps with `.group` (the games), shown by the list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
 QMI8658 on the board, event `g` in pipsim) while it is open. The maze's physics is plain C in `ui/maze.c`
 (`maze_test` checks it). Menu styles: list wheel (Приборка/Диагностика), honeycomb and
 carousel (themes hidden today). List rows are pre-rendered A8 masks at every size (rows_build/shrink) — never scale
