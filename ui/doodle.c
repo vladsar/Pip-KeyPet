@@ -100,57 +100,7 @@ void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bi
         }
 }
 
-/* ---------- the hands that bring the cookie: gloves, nobody in them ---------- */
-
-static float capsule(float x, float y, float ax, float ay, float bx, float by, float r)
-{
-    float pax = x - ax, pay = y - ay, bax = bx - ax, bay = by - ay;
-    float h = clamp01((pax * bax + pay * bay) / (bax * bax + bay * bay));
-    return hypotf(pax - bax * h, pay - bay * h) - r;
-}
-
-void doodle_glove(uint32_t *px, int w, int h, bool mirror)
-{
-    /* in a 100-unit square, holding to the right: a chubby palm, three short fat fingers curled over the thing held, a
-       plump thumb over its top, a puffy cuff at the wrist; drawn back to front, each with its own ink line, so the lines
-       part the fingers. Soft light from the top left, the classic three stitches on the back. */
-    enum { N = 6 };
-    const float part[N][5] = { /* capsule a, b, radius (the palm is a fat one) */
-        {42, 52, 44, 60, 30},    /* palm */
-        {66, 80, 73, 80, 12},    /* lowest finger */
-        {68, 61, 77, 61, 13.5f}, /* middle */
-        {66, 41, 74, 40, 13},    /* upper */
-        {48, 24, 61, 20, 12.5f}, /* thumb, over the top of the thing */
-        {21, 44, 21, 70, 18},    /* the cuff */
-    };
-    float k = fminf(w, h) / 100.0f, ink = 3.0f * k;
-    memset(px, 0, (size_t)w * h * 4);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            float ux = (x + 0.5f) / k, uy = (y + 0.5f) / k;
-            if (mirror) ux = 100 - ux;
-            for (int i = 0; i < N; i++) {
-                float d = capsule(ux, uy, part[i][0], part[i][1], part[i][2], part[i][3], part[i][4]) * k; /* px */
-                float a = clamp01(0.5f - d);
-                if (a <= 0) continue;
-                /* round shading: lighter towards the part's top left, a soft grey towards its far edge */
-                float cx = (part[i][0] + part[i][2]) * 0.5f, cy = (part[i][1] + part[i][3]) * 0.5f, r = part[i][4];
-                float lit = clamp01(0.55f - ((ux - cx) * 0.4f + (uy - cy) * 0.9f) / (r * 2.2f));
-                float edge = clamp01(-d / (r * k * 0.55f)); /* 0 at the rim, 1 inside */
-                float v = 0.80f + 0.20f * lit * edge + 0.08f * edge;
-                if (i == N - 1) v *= 0.93f; /* the cuff a touch greyer */
-                uint32_t g = (uint32_t)(fminf(v, 1) * 255);
-                uint32_t fill = g << 16 | g << 8 | (uint32_t)fminf(g + 6, 255); /* a hint of cool blue */
-                uint32_t c = d > -ink ? 0x2A2A36 : fill;                       /* the ink line round each part */
-                if (i == 0) { /* three stitches on the back of the hand */
-                    for (int st = 0; st < 3; st++)
-                        if (capsule(ux, uy, 34, 46 + st * 9, 46, 46 + st * 9, 1.5f) < 0) c = 0xA4A4B2;
-                }
-                if (i == N - 1 && fabsf(uy - 57) < 10 && fabsf(ux - 21) < 1.6f) c = 0xB4B4C2; /* the cuff's fold */
-                over(&px[y * w + x], 0xFF000000u | c, a);
-            }
-        }
-}
+/* ---------- the meal's hearts ---------- */
 
 void doodle_heart(uint32_t *px, int w, int h, uint32_t rgb)
 {

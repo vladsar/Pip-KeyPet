@@ -7,8 +7,6 @@ void doodle_rain_cloud(uint32_t *px, int w, int h); /* dark rain cloud, about 17
 /* a chocolate-chip cookie filling w x h (ARGB, cleared first); bites: circles {x, y, r} in its pixels, taken out of it,
    their edges showing the lighter crumb inside */
 void doodle_cookie(uint32_t *px, int w, int h, const float (*bites)[3], int n_bites);
-/* a white cartoon glove with no arm in it, holding something by its left edge (mirror: by its right edge) */
-void doodle_glove(uint32_t *px, int w, int h, bool mirror);
 void doodle_heart(uint32_t *px, int w, int h, uint32_t rgb); /* a filled heart, antialiased */
 
 /* The shade's small symbols, as coverage (A8, tinted when drawn): size x size into a8 with this stride */

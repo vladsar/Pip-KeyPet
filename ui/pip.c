@@ -4,6 +4,7 @@
 #include "mic.h"
 #include "theme.h"
 #include <stdio.h>
+#include "art.h"
 #include "doodle.h"
 #include "pet.h"
 #include "voice.h"
@@ -655,9 +656,9 @@ static void panel_tick(float dt)
 #define CHEW_AFTER 0.3f
 #define MEAL_BITES 4       /* three bites out of it, the fourth takes what is left */
 #define N_CRUMBS 18
-#define GLOVE 80           /* px, each glove holds the cookie by its side */
-#define GLOVE_OFF 62       /* glove centre from the cookie's */
-#define GLOVE_DY 12
+#define GLOVE 80           /* px, each glove holds the cookie by its side (glove_art_size) */
+#define GLOVE_OFF 70       /* glove centre from the cookie's: the fingers come over its rim */
+#define GLOVE_DY 6
 #define GLOVES_GO 0.55f    /* s for the empty gloves to drift off */
 #define N_HEARTS 10
 #define HEART 30
@@ -729,10 +730,12 @@ static void meal_create(lv_obj_t *parent)
         lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
     }
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++) { /* [0] holds its left side, [1] the right: the same picture, mirrored */
         lv_draw_buf_t *b = lv_draw_buf_create(GLOVE, GLOVE, LV_COLOR_FORMAT_ARGB8888, 0);
         LV_ASSERT_MALLOC(b);
-        doodle_glove((uint32_t *)b->data, GLOVE, GLOVE, i == 1); /* [0] holds its left side, [1] the right */
+        for (int y = 0; y < GLOVE; y++)
+            for (int x = 0; x < GLOVE; x++)
+                memcpy(b->data + y * b->header.stride + x * 4, glove_art + (y * glove_art_size + (i ? GLOVE - 1 - x : x)) * 4, 4);
         ml.glove[i] = meal_image(parent, b);
     }
     lv_draw_buf_t *h = lv_draw_buf_create(HEART, HEART, LV_COLOR_FORMAT_ARGB8888, 0); /* one picture, all the hearts */
