@@ -108,7 +108,7 @@ made-up phrase, status `parrot=` 0 off, 1 listening, 2 recording, 3 playing.
 **Bedtime** (`nt`, `night_*`): `pip_palm()` tucks him in - a blanket comes up, eyes shut, z's, «Спокойной ночи!» -
 and after NIGHT_S (3.6 s) the screen goes dark; from 21 to 6 h or tired (energy < 0.25) he yawns about every 2-3 min
 with «Спать хочу… Накрой меня ладошкой». **The bath** (`wash_*`): `pet_t.dirt` (appended last, so an older saved pet
-reads back with it 0) grows with steps (0.0004 each) and time; from 0.12 brown spots show (up to 10, `mud_at`), a
+reads back with it 0) grows with steps (0.00018 each) and time (0.007 an hour awake); from 0.12 brown spots show (up to 10, `mud_at`), a
 finger rubbing one (`wash_rub` from touch_cb) lathers and takes it off, all off → «Чистенький!» (pipsim `q[dirt]`,
 status `dirt=`).
 He asks for food himself (`beg_*`, `pip_beg()`, pipsim `r`): food under BEG_BELOW (0.5), lit and on screen, 15 s after
