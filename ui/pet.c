@@ -116,7 +116,7 @@ static void advance(pet_t *p, int64_t t, int dt, int tz_min)
     } else {
         p->food -= FOOD_AWAKE * h, p->energy -= ENERGY_AWAKE * h, p->fun -= FUN_AWAKE * h;
         p->love -= LOVE_AWAKE * h, p->walk -= WALK_AWAKE * h;
-        p->dirt = clamp01(p->dirt + 0.015f * h); /* dust, slowly */
+        p->dirt = clamp01(p->dirt + 0.007f * h); /* dust, slowly: spots after ~17 h awake */
         p->unseen += h;
         bool night = hour >= 23 || hour < 7;
         if (((night && p->energy < 0.6f) || p->energy < 0.06f) && t >= p->up_until) p->asleep = true, p->after_mood = -1;
@@ -175,7 +175,7 @@ int pet_event(pet_t *p, int ev)
     case PET_POKE: p->annoy += 1, p->love = clamp01(p->love - 0.01f); return -1;
     case PET_STEP:
         p->steps_today++, p->walk = clamp01(p->walk + WALK_PER_STEP), p->fun = clamp01(p->fun + 0.00005f);
-        p->dirt = clamp01(p->dirt + 0.0004f); /* a walk of 1000 steps: a few spots of mud */
+        p->dirt = clamp01(p->dirt + 0.00018f); /* mud from walks: the first spots after ~700 steps */
         p->stride = fminf(p->stride + 1, 100);
         return -1;
     case PET_SHAKE: p->annoy += 0.5f, p->fun = clamp01(p->fun + 0.03f); return -1;
