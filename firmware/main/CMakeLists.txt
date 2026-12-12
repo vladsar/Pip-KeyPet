@@ -1,5 +1,5 @@
 file(GLOB THEME_FONTS ${CMAKE_CURRENT_LIST_DIR}/../../ui/fonts/font_*_*.c)
-idf_component_register(SRCS main.c ble.c debug.c hello.c ../../ui/face.c ../../ui/imu.c ../../ui/pip.c ../../ui/doodle.c ../../ui/pet.c ../../ui/shell.c ../../ui/apps.c ../../ui/voice.c ../../ui/parrot.c ../../ui/mathgame.c ../../ui/profile.c
+idf_component_register(SRCS main.c ble.c debug.c hello.c ../../ui/face.c ../../ui/imu.c ../../ui/pip.c ../../ui/doodle.c ../../ui/pet.c ../../ui/shell.c ../../ui/apps.c ../../ui/voice.c ../../ui/parrot.c ../../ui/mathgame.c ../../ui/reaction.c ../../ui/pairs.c ../../ui/profile.c
                             ../../ui/theme.c ../../ui/phone.c ../../ui/mic.c ../../ui/maze.c ../../ui/shade.c ../../ui/glove_art.c ../../ui/hand_art.c ../../ui/aquarium.c ../../ui/aqua_bg.c ../../ui/aqua_fish.c ../../ui/aqua_front.c ${THEME_FONTS}
                        INCLUDE_DIRS ../../ui)
 # the face renderer: its per-pixel loop in IRAM (FACE_HOT); no errno from the little libm it still calls
