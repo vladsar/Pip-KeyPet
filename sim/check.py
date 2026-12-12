@@ -237,6 +237,28 @@ _, st = run(math_go + " " + five + " 4.8:d313,284 4.85:u 5.2:d233,340 5.25:u 5.6
 ok &= check("...«Нет» keeps it", st["math"] == "1/0", st)
 _, st = run("0.1:omath 0.8:d233,284 0.85:u 1.2:j 1.8:j", 2.2)
 ok &= check("...«Блиц 60 с» counts against the clock", st["math"] == "0/2", st)
+react_go = "0.1:oreact 0.6:d233,274 0.65:u"  # «Реакция», then «Играть»
+_, st = run("0.1:oreact", 1.0)
+ok &= check("Реакция: in the games, opens on its menu", st["screen"] == "react" and st["react"] == "0/-1/0/0", st)
+_, st = run(react_go, 1.2)
+ok &= check("...«Играть»: red, wait", st["react"] == "2/0/0/0", st)
+_, st = run(react_go + " 1.0:e", 1.3)
+ok &= check("...a tap before green is «Рано!»", st["react"] == "2/2/0/0", st)
+_, st = run(react_go, 7.0)
+ok &= check("...then green, waiting for the tap", st["react"] == "2/1/0/0", st)
+ev = react_go + "".join(f" {6.0 + 5.5 * i:.1f}:e" for i in range(5))
+_, st = run(ev, 6.0 + 5.5 * 5, "react_done")
+ok &= check("...five rounds: the result and a record", st["react"].startswith("3/-1/5/") and int(st["react"].split("/")[3]) > 0, st)
+pairs_go = "0.1:opairs 0.6:d233,126 0.65:u"  # «Найди пару», «Легко»
+_, st = run("0.1:opairs", 1.0)
+ok &= check("Найди пару: in the games, opens on its menu", st["screen"] == "pairs" and st["pairs"] == "0/0/0", st)
+_, st = run(pairs_go, 1.2, "pairs_play")
+rgbp = Image.open(os.path.join(tmp, "pairs_play.png")).convert("RGB")
+backs = sum(1 for p in rgbp.getdata() if p == (0x58, 0x5C, 0xE0) or (abs(p[0] - 0x5E) < 8 and abs(p[1] - 0x5C) < 8 and abs(p[2] - 0xE6) < 10))
+ok &= check("...«Легко»: eight cards face down", st["pairs"] == "2/0/0" and backs > 8 * 5000, (st, backs))
+ev = pairs_go + "".join(f" {1.0 + 0.6 * i:.1f}:c{i} {1.3 + 0.6 * i:.1f}:ct{i}" for i in range(8))
+_, st = run(ev, 7.0, "pairs_done")
+ok &= check("...all four pairs in four moves: done", st["pairs"] == "3/4/4", st)
 _, st = run("0.2:x", 2.0, "handsup")
 rgbu = Image.open(os.path.join(tmp, "handsup.png")).convert("RGB")
 hl = sum(1 for p in rgbu.crop((40, 300, 180, 440)).getdata() if min(p) > 200)
@@ -446,7 +468,7 @@ for theme in (1, 3):
     faces, _ = zip(*[run(f"0.05:H{theme} 0.1:I{f} 0.2:oclock", 0.6, f"face{f}") for f in (-1, 0, 1, 2, 4)])
     same = [i for i in range(1, 5) for j in range(i) if faces[i].tobytes() == faces[j].tobytes() and not (theme == 1 and {i, j} == {0, 2})]
     ok &= check(f"theme {theme}: every face draws something of its own", not same and all(f.getbbox() for f in faces), same)
-app_ids = ["bt", "clock", "aquarium", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
+app_ids = ["bt", "clock", "aquarium", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "math", "react", "pairs", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())

@@ -29,6 +29,8 @@
                  r              he asks for food now (he does it himself when hungry, about every 2.5 min)
                  v[secs]        a made-up phrase into the parrot's mic (default 0.8 s): with the parrot on he says it back
                  j / j1         the math game: tap the right answer / a wrong one
+                 e              «Реакция»: a tap on the screen
+                 c<i> / ct<i>   «Найди пару»: tap card i (row by row) / the card with the same face as card i
                  q[dirt]        muddy (default 1 = all over; walks do it): rub the spots off
                  x              someone says «Руки вверх!» or «пиу-пиу» (the board recognises it): hands up, shaking
                  w              a palm covers the screen (the board: several contacts held, main.c touch_read)
@@ -44,6 +46,8 @@
 #include "voice.h"
 #include "parrot.h"
 #include "mathgame.h"
+#include "pairs.h"
+#include "reaction.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -146,6 +150,8 @@ static void run_event(const char *ev)
     else if (ev[0] == 'x') pip_hands_up();
     else if (ev[0] == 'q') pip_dirty(ev[1] ? (float)atof(ev + 1) : 1.0f);
     else if (ev[0] == 'j') math_tap(ev[1] != '1');
+    else if (ev[0] == 'e') reaction_press();
+    else if (ev[0] == 'c') pairs_tap(ev[1] == 't' ? pairs_twin(atoi(ev + 2)) : atoi(ev + 1));
     else if (ev[0] == 'v') pip_parrot_fake_voice(ev[1] ? (float)atof(ev + 1) : 0.8f);
     else if (ev[0] == 'w') pip_palm();
     else if (ev[0] == 'G') pip_action(PIP_ACT_PLAY);
@@ -264,9 +270,10 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, ((const pet_t *)pip_pet())->dirt, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s parrot=%d dirt=%.2f math=%d/%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s parrot=%d dirt=%.2f math=%d/%d react=%d/%d/%d/%d pairs=%d/%d/%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
-           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), parrot_state(), ((const pet_t *)pip_pet())->dirt, math_passed(), math_screen(), fake_host_report());
+           clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), parrot_state(), ((const pet_t *)pip_pet())->dirt, math_passed(), math_screen(), reaction_screen(), reaction_state(), reaction_round(), reaction_best(),
+           pairs_screen(), pairs_found(), pairs_moves(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }
