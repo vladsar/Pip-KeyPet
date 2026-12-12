@@ -144,7 +144,8 @@ static void compose(phrase_t *p, int sound)
 }
 
 void voice_init(int rate) { v.rate = rate; v.i = v.cur.n = 0; v.rng = 0x1234567u; v.noise = 99; }
-void voice_say(int sound) { if (sound >= 0 && sound < VOICE_COUNT) v.pending = sound; }
+static bool muted; /* the pocket lock: not a sound until it is off */
+void voice_say(int sound) { if (!muted && sound >= 0 && sound < VOICE_COUNT) v.pending = sound; }
 void voice_set_volume(float vol) { v.volume = vol < 0 ? 0 : vol > 1 ? 1 : vol; }
 float voice_volume(void) { return v.volume; }
 static struct {
@@ -157,11 +158,17 @@ static struct {
 void voice_play_pcm(const int16_t *pcm, int n, float speed, float gain)
 {
     pb.on = false;
+    if (muted) return;
     pb.pcm = pcm, pb.n = n, pb.pos = 0, pb.step = speed, pb.gain = gain, pb.level = 0;
     v.pending = -1, v.i = v.cur.n = 0;
     pb.on = true; /* last: the audio side reads the rest after this */
 }
 void voice_pcm_stop(void) { pb.on = false; }
+void voice_mute(bool on)
+{
+    muted = on;
+    if (on) v.pending = -1, v.i = v.cur.n, pb.on = false; /* whatever was playing stops */
+}
 bool voice_pcm_playing(void) { return pb.on; }
 float voice_pcm_level(void) { return pb.on ? pb.level : 0; }
 

@@ -681,6 +681,7 @@ void shell_updating(void)
 {
     if (sh.updating) return;
     sh.updating = true;
+    pip_unlock(); /* even from the pocket lock: the notice must show */
     pip_wake();
     lv_obj_t *o = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
@@ -704,6 +705,10 @@ void shell_home(void)
    back to Pip from the menu, back to the menu from an app unless the app uses it. */
 void shell_button(int id)
 {
+    if (pip_locked()) { /* in the pocket: only the bottom button turns him on again */
+        if (id == PIP_BTN_BOOT) pip_unlock();
+        return;
+    }
     bool dark = !pip_display_on();
     pip_seen();
     if (dark) return; /* the press that wakes the screen does nothing else */
@@ -713,7 +718,7 @@ void shell_button(int id)
     if (now == sh.pip_scr) {
         if (pip_panel_close() || pip_mode_close()) return; /* a button first closes the action panel, or the parrot */
         if (id == PIP_BTN_PWR) show_menu(LV_SCREEN_LOAD_ANIM_FADE_IN);
-        else pip_meet();
+        else pip_lock(); /* the bottom button on his face: off, like a phone, until it is pressed again */
     } else if (now == sh.menu_scr) {
         if (id == PIP_BTN_PWR) open_app(sh.style == MENU_HONEYCOMB ? hex_focus() : sh.style == MENU_LIST ? sh.lo + list_middle() : car_middle());
         else if (sh.group) group_leave(); /* out of the games first */

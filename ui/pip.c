@@ -248,9 +248,10 @@ void pip_feature(int f, bool on) { s.feat_off = on ? s.feat_off & ~(1u << f) : s
 bool pip_feature_on(int f) { return FEAT(f); }
 void *pip_pet(void) { return &s.pet; }
 
+static bool locked; /* the pocket lock (pip_lock below) */
 static void say(int sound)
 {
-    if (sound < 0 || !FEAT(PIP_F_VOICE)) return;
+    if (sound < 0 || !FEAT(PIP_F_VOICE) || locked) return;
     if (parrot_on()) return; /* the parrot listens: any sound of his own would be heard as a phrase and parroted back, forever */
     voice_say(sound);
     s.last_voice = s.t;
@@ -364,8 +365,14 @@ int pip_power_after(void) { return pw.after; }
 void pip_hold_awake(bool on) { pw.hold = on; }
 int pip_display_level(void) { return s.dark ? 0 : pw.dim ? 25 : 100; }
 
+/* The pocket lock: the bottom button on his face turns the screen off like a phone's, and nothing but that button
+   turns it on again - no touch, no lifting him, no turning him over, no notification; no sound, no mic. He lives on
+   meanwhile (needs, the clock) and counts the steps. */
+bool pip_locked(void) { return locked; }
+
 static void light_up(void)
 {
+    if (locked) return;
     pw.idle = 0, pw.dozed = pw.dim = false;
     s.dark = false;
     s.dark_in = s.imu.face_down && FEAT(PIP_F_FACEDOWN) ? DARK_AGAIN_S : 0;
@@ -421,6 +428,24 @@ static void poke(void)
 
 void pip_meet(void) { meet(); }
 
+void pip_lock(void)
+{
+    pip_panel_close();
+    pip_mode_close();
+    locked = true;
+    s.dark = true, s.dark_in = 0, pw.dozed = true, pw.dim = false;
+    s.touching = false;
+    voice_mute(true);
+}
+
+void pip_unlock(void)
+{
+    if (!locked) return;
+    locked = false;
+    voice_mute(false);
+    pip_seen(); /* lit, and glad to see you */
+}
+
 void pip_button(int id)
 {
     if (id == PIP_BTN_PWR) meet();
@@ -443,6 +468,10 @@ void pip_imu(float ax, float ay, float az, float dt)
     /* picked up? gravity, smoothed, against how he lay when he dozed off */
     float k = fminf(1, dt * 5);
     pw.lp[0] += (ax - pw.lp[0]) * k, pw.lp[1] += (ay - pw.lp[1]) * k, pw.lp[2] += (az - pw.lp[2]) * k;
+    if (locked) { /* in the pocket: steps count, nothing else reaches him */
+        if (ev & IMU_STEP) pet_event(&s.pet, PET_STEP);
+        return;
+    }
     if (s.imu.energy > 0.35f) pw.idle = 0; /* handled, not just carried */
     if (pw.dozed) {
         float d = pw.lp[0] * pw.g[0] + pw.lp[1] * pw.g[1] + pw.lp[2] * pw.g[2];
@@ -2156,6 +2185,7 @@ static void tick_cb(lv_timer_t *t)
 /* tap = poke, press and stroke = pet, press and hold = Pip looks at the finger; held still a moment: the action panel */
 static void touch_cb(lv_event_t *e)
 {
+    if (locked) return; /* the screen is off and stays off */
     lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) {
         lv_point_t p;

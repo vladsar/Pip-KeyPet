@@ -56,6 +56,10 @@ void pip_pet_rebase(int64_t now); /* the clock jumped (a made-up time replaced b
 void pip_imu(float ax, float ay, float az, float dt); /* accelerometer in g, device axes, see imu.h */
 void pip_button(int id);                          /* short press of a side button */
 void pip_meet(void);
+/* the pocket lock: screen off, silent, deaf, nothing wakes him but pip_unlock() (the bottom button); steps still count */
+void pip_lock(void);
+void pip_unlock(void);
+bool pip_locked(void);
 void pip_beg(void);                               /* he asks for food now (he does it himself when hungry): a bubble with a food, tap it to feed him */
 bool pip_mode_close(void);                        /* ends the parrot mode (a side button, the cross); false if it was not on */
 bool pip_parrot_on(void);

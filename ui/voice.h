@@ -44,3 +44,4 @@ void voice_play_pcm(const int16_t *pcm, int n, float speed, float gain);
 void voice_pcm_stop(void);
 bool voice_pcm_playing(void);
 float voice_pcm_level(void); /* 0..1, how loud it is right now: he bounces to it */
+void voice_mute(bool on); /* true: silent (voice_say and the parrot ignored, what plays stops) until false */
