@@ -156,7 +156,9 @@ after 0.42 s, when no second pull came). Brightness and saving come from the hos
 `settings_*`; the sims keep their own). pipsim status: `shade=` 0/1/2, `bright=`. Touches in that strip never reach
 Pip or the app below.
 
-**Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back/meet). `apps[]` in
+**Shell** (`ui/shell.c`): Pip ⇄ menu ⇄ apps, side buttons (top = open, bottom = back; on Pip's face the bottom one is the **pocket lock**, `pip_lock()`: the screen
+off like a phone's, `voice_mute()`, no mic, and nothing wakes it - not a touch, the top button, lifting or turning him, a
+notification - but the bottom button again, `pip_unlock()`; `pip_imu` still counts steps; his old "meet" is pipsim `km`). `apps[]` in
 `ui/apps.c`: the first `app_count` are the menu; the iPhone's apps (notify, music, camera, bt, remote) follow out of
 the menu (the owner does not want them; ble.c's `WATCH_NOTIFICATIONS`/`WATCH_MUSIC` 0 skip the ANCS/AMS subscriptions),
 then the apps with `.group` (the games), shown by the list menu when their owner row ("games") is opened. An app gets `.imu` (accelerometer, g) and `.gyro` (deg/s,
