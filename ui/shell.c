@@ -21,13 +21,14 @@
 #define LENS_W 320
 #define LENS_H 56
 
+#define MAX_APPS 32 /* every app, the menu's and the rest (the games, the phone's): the tables below are this big */
 static struct {
     lv_obj_t *pip_scr, *menu_scr, *app_scr, *name;
-    lv_obj_t *icons[24], *rows[24], *marker;
+    lv_obj_t *icons[MAX_APPS], *rows[MAX_APPS], *marker;
     lv_obj_t *bat, *bat_fill; /* the battery at the top of the menu */
     bool updating;            /* shell_updating(): the screen stays lit until the reset */
-    lv_obj_t *lens, *lens_rows[24], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
-    th_cell_t scroll_cells[24];
+    lv_obj_t *lens, *lens_rows[MAX_APPS], *lens_cursor, *chrome, *head, *scroll; /* the list's plate; the terminal's header and scroll cells */
+    th_cell_t scroll_cells[MAX_APPS];
     int tick_row; /* tick_row: the wheel clicks each time a new row reaches the middle */
     lv_draw_buf_t *sprites[ICON_COUNT];
     int open;  /* app index, -1 = none */
@@ -35,7 +36,7 @@ static struct {
     /* carousel */
     float pos, drag_from, anim_from, anim_to;
     /* honeycomb */
-    float hx[24], hy[24], pan_x, pan_y, vx, vy, min_x, max_x, min_y, max_y;
+    float hx[MAX_APPS], hy[MAX_APPS], pan_x, pan_y, vx, vy, min_x, max_x, min_y, max_y;
     lv_timer_t *glide;
     uint32_t last_empty_tap;
     /* input */
@@ -308,7 +309,7 @@ static void shrink(const uint8_t *src, int sstride, int w, int h, uint8_t *dst, 
 #define ROW_PX_MAX 36
 #define ROW_STEP 2 /* a mask every 2 px of cap height: every 1 px took 2.3 MB of PSRAM, which the speech model needs */
 #define ROW_SIZES ((ROW_PX_MAX - ROW_PX_MIN) / ROW_STEP + 1)
-static lv_draw_buf_t *row_mask[24][ROW_SIZES];
+static lv_draw_buf_t *row_mask[MAX_APPS][ROW_SIZES];
 
 static void rows_build(void)
 {

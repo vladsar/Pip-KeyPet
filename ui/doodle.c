@@ -429,6 +429,13 @@ static float glyph(int icon, float x, float y)
         float eq = fminf(box(x - 20, y - 14, 13, 3.2f, 2), box(x - 20, y - 26, 13, 3.2f, 2));
         return fminf(fminf(plus, minus), fminf(times, eq));
     }
+    case ICON_REACT: /* a lightning bolt: quick! */
+        return fminf(fminf(segment(x, y, -10, -34, 12, -2, 5), segment(x, y, 12, -2, -12, 2, 5)), segment(x, y, -12, 2, 10, 34, 5));
+    case ICON_PAIRS: { /* two cards, the front one with a heart-ish dot, a gap cut round it */
+        float back = box(x + 12, y + 6, 15, 21, 4), front = box(x - 12, y - 6, 15, 21, 4);
+        float d = fminf(fmaxf(back, -(front - 5)), fmaxf(front, -(hypotf(x - 12, y - 6) - 6)));
+        return d;
+    }
     case ICON_NOISE: { /* a sound wave as five level bars */
         static const float hs[5] = {10, 22, 34, 24, 14};
         float d = 1e9f;

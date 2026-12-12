@@ -9,6 +9,8 @@
 #include "shell.h"
 #include "aquarium.h"
 #include "mathgame.h"
+#include "pairs.h"
+#include "reaction.h"
 #include "theme.h"
 #include "voice.h"
 #include <math.h>
@@ -2644,8 +2646,12 @@ const app_t apps[] = {
      .group = "games", .awake = true},
     {.id = "math", .name = "Математика", .icon = ICON_MATH, .color = 0x34C759, .open = math_open, .close = math_close,
      .button = math_button, .group = "games", .awake = true},
+    {.id = "react", .name = "Реакция", .icon = ICON_REACT, .color = 0xFF9F0A, .open = reaction_open, .close = reaction_close,
+     .button = reaction_button, .group = "games", .awake = true},
+    {.id = "pairs", .name = "Найди пару", .icon = ICON_PAIRS, .color = 0x5E5CE6, .open = pairs_open, .close = pairs_close,
+     .button = pairs_button, .group = "games", .awake = true},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = app_total - 12; /* the phone's apps and the games above are not in the menu */
+const int app_count = app_total - 14; /* the phone's apps and the games above are not in the menu */
 
 void apps_init(void) { lv_timer_create(timer_watch, 250, NULL); }
