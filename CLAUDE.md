@@ -172,6 +172,14 @@ sometimes), 5 examples a level, 4 answers; time (+5 s a mistake) gives 1-3 stars
 key "math", main.c `store_*`; the sims keep nothing). pipsim `j` / `j1` taps the right / a wrong answer, status `math=`
 passed/screen (0 menu, 1 confirm, 2 playing, 3 result).
 
+**Реакция** (`ui/reaction.c`, in the games): a red circle, green after 1.5-4 s at random, tap: 5 rounds, ms each, the
+average and the best kept ("react"); a tap before green or under 90 ms is «Рано!» and the round starts over. pipsim
+`e` taps, status `react=` screen/state (REACT_*)/rounds/best average. **Найди пару** (`ui/pairs.c`): 4, 6 or 8 pairs
+(GRID: all corners inside the glass), faces = the six foods + a heart + a star drawn at the card's size (freed on
+closing), a card turns by its width going to 0 and back (no transform layers); fewest moves and best time per size
+("pairs"). pipsim `c<i>` taps card i, `ct<i>` its twin; status `pairs=` screen/found/moves. Both: menu, «Обнулить»
+asked twice. shell.c's per-app tables are MAX_APPS (32) long: a 25th app once overran 24.
+
 **Themes** (`ui/theme.c`): `th->…` colours/fonts; `TH_TERMINAL` (Диагностика) draws with a cell kit
 (`th_cells`, `th_header` with cursor, `th_plate`), the other themes must not show those terminal elements.
 The chosen theme persists in NVS (main.c `theme_load/theme_keep`).
