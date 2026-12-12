@@ -291,6 +291,11 @@ void pip_time(int64_t now, int tz_min)
     s.tz = tz_min;
     if (s.pet.version != PET_VERSION) pet_init(&s.pet, now, tz_min, lv_rand(1, 0x7FFFFFFF));
     if (FEAT(PIP_F_TIME)) pet_update(&s.pet, now, tz_min);
+    if (s.pet.asleep && s.pet.bedded && !s.imu.face_down && s.pet.energy >= 0.97f) { /* tucked in by a palm and slept his
+        fill: up by himself in the daytime (lying face down he waits to be turned over) */
+        int hour = pet_hour(now, tz_min);
+        if (hour >= 7 && hour < 23) s.pet.asleep = s.pet.bedded = false;
+    }
     else s.pet.last = now; /* time stands still for him: nothing drops while filming */
     bool bat = FEAT(PIP_F_BATTERY), charging = bat && s.bat_charging; /* what the mood tree reads of the battery */
     if (charging && !s.pet.charging) s.pet.charge_since = s.pet.last;
@@ -381,6 +386,13 @@ static void light_up(void)
 void pip_seen(void)
 {
     light_up();
+    if (s.pet.asleep && s.pet.bedded && !s.imu.face_down && !locked) { /* tucked in (a palm): a button or a touch wakes him */
+        int r = pet_event(&s.pet, PET_WAKE); /* grumpy if he has not slept enough */
+        react(r >= 0 ? r : PIP_SURPRISED, 2.5f, "woken up");
+        blink();
+        s.greet_t = 1.2f; /* the touch that woke him is not a poke too */
+        return;
+    }
     int r = pet_event(&s.pet, PET_SEEN); /* back after hours alone: glad, or sulking if he felt left */
     if (r >= 0) react(r, 3.0f, r == PIP_HURT ? "sulks" : "glad you're back"), s.greet_t = 1.2f;
 }
@@ -1334,8 +1346,9 @@ static void night_tick(float dt)
         lv_obj_set_style_opa(nt.z[i], (lv_opa_t)(sinf(u * 3.14159f) * 255 * (t > 0.6f)), 0);
         lv_obj_set_style_transform_scale(nt.z[i], (int32_t)(180 + u * 200), 0);
     }
-    if (t >= NIGHT_S) { /* asleep: the screen goes dark, as a palm always did */
+    if (t >= NIGHT_S) { /* asleep for real: the screen goes dark and he sleeps - energy comes back */
         nt.on = false;
+        pet_event(&s.pet, PET_SLEEP);
         lv_obj_add_flag(nt.root, LV_OBJ_FLAG_HIDDEN);
         s.dark = true, pw.dozed = true, pw.dim = false;
         memcpy(pw.g, pw.lp, sizeof pw.g);
