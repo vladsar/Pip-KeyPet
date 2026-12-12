@@ -106,7 +106,9 @@ mic heard it as a phrase and parroted it back forever), and the mic is deaf whil
 on for it whatever the switches say; «Привет», breath and bangs are not listened for meanwhile. pipsim `v[secs]` feeds a
 made-up phrase, status `parrot=` 0 off, 1 listening, 2 recording, 3 playing.
 **Bedtime** (`nt`, `night_*`): `pip_palm()` tucks him in - a blanket comes up, eyes shut, z's, «Спокойной ночи!» -
-and after NIGHT_S (3.6 s) the screen goes dark; from 21 to 6 h or tired (energy < 0.25) he yawns about every 2-3 min
+and after NIGHT_S (3.6 s) the screen goes dark and he really sleeps (PET_SLEEP, bedded: energy comes back); lifting him
+only lights the screen, a button or a touch wakes him (`pip_seen`, PET_WAKE: grumpy if short), rested (energy ≥ 0.97)
+he gets up himself from 7 to 23 h (`pip_time`); from 21 to 6 h or tired (energy < 0.25) he yawns about every 2-3 min
 with «Спать хочу… Накрой меня ладошкой». **The bath** (`wash_*`): `pet_t.dirt` (appended last, so an older saved pet
 reads back with it 0) grows with steps (0.00018 each) and time (0.007 an hour awake); from 0.12 brown spots show (up to 10, `mud_at`), a
 finger rubbing one (`wash_rub` from touch_cb) lathers and takes it off, all off → «Чистенький!» (pipsim `q[dirt]`,
