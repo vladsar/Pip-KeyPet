@@ -126,6 +126,15 @@ warped into 4 frames per side and a turn squeezes the fish edge-on (`frame()`), 
 (~1.4 MB PSRAM, which «Привет»'s model needs back); bubbles from an airstone, plants in front (`aqua_front`, RGB565A8, optional); a tap drops flakes the fish
 chase. New pictures: replace assets/art/aqua/*.png, run tools/aqua2c.py.
 
+**Жидкость** (`ui/fluid.c`, menu row 4): a round LED matrix (round dots, faint where empty, AMOLED black between)
+with a runny liquid poured by the accelerometer (absolute gravity, `fluid_imu`: gx = -ax, gy = ay). The liquid is ~42 %
+of the round as particles, "double density relaxation" (Clavet 2005: pressure + near pressure over neighbours within H,
+a cell hash, 3 steps a frame): it levels square to any tilt and sloshes; hard balls had locked into a slope like sand.
+Each drop lights its dot or the nearest free one (`place`, bottom half first). Shading: a colour or a gradient from the
+surface to the bottom along gravity (RAINBOW = hues), a tone per drop, the surface lighter. A tap: 16 colours + 3 dot
+sizes (11/16/24 px); kept as "fluid". Canvas in the display's byte order, only changed dots redrawn; everything freed
+on closing. pipsim status `fluid=` drops/lower half/left half/picker.
+
 **«Привет» and the palm** (firmware only; the sims have `h` and `w`): firmware/main/hello.c runs ESP-SR's English
 MultiNet7 (component espressif/esp-sr, `CONFIG_SR_MN_EN_MULTINET7_QUANT`, model in the `model` partition, packed and
 flashed by esp-sr's CMake; ESP-SR mmaps it and the cache sees only the first 16 MB of the flash, so `model` must stay
