@@ -429,6 +429,10 @@ static float glyph(int icon, float x, float y)
         float eq = fminf(box(x - 20, y - 14, 13, 3.2f, 2), box(x - 20, y - 26, 13, 3.2f, 2));
         return fminf(fminf(plus, minus), fminf(times, eq));
     }
+    case ICON_FLUID: { /* a drop: a round bottom and a cone up to its tip */
+        float round = hypotf(x, y - 8) - 18, cone = fmaxf(0.893f * fabsf(x) - 0.45f * (y + 32), y - 8);
+        return fminf(round, cone);
+    }
     case ICON_REACT: /* a lightning bolt: quick! */
         return fminf(fminf(segment(x, y, -10, -34, 12, -2, 5), segment(x, y, 12, -2, -12, 2, 5)), segment(x, y, -12, 2, 10, 34, 5));
     case ICON_PAIRS: { /* two cards, the front one with a heart-ish dot, a gap cut round it */
