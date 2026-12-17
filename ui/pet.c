@@ -14,7 +14,7 @@
 #define LOVE_ASLEEP 0.02f
 #define WALK_AWAKE 0.06f
 #define WALK_ASLEEP 0.02f
-#define WALK_PER_STEP 0.0005f /* 1000 steps = half a walk */
+#define WALK_PER_STEP 0.05f /* 20 steps = a whole walk (the owner asked: 2000 was too many for a keychain) */
 #define SLOT 300              /* s: a palette mood holds this long */
 
 static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -77,7 +77,7 @@ float *pet_knob(const char *name)
 static void new_day(pet_t *p, int32_t day, int tz_min)
 {
     /* yesterday's walks set the tone; the rest is just how the day goes */
-    float walked = p->steps_today >= 4000 ? 0.2f : p->steps_today < 500 ? -0.15f : 0;
+    float walked = p->steps_today >= 40 ? 0.2f : p->steps_today < 5 ? -0.15f : 0; /* scaled with WALK_PER_STEP */
     p->day_base = p->day_mood = clamp1(rnd(&p->rng, -0.35f, 0.35f) + walked);
     p->steps_today = 0;
     p->day = day;
