@@ -237,6 +237,18 @@ _, st = run(math_go + " " + five + " 4.8:d313,284 4.85:u 5.2:d233,340 5.25:u 5.6
 ok &= check("...«Нет» keeps it", st["math"] == "1/0", st)
 _, st = run("0.1:omath 0.8:d233,284 0.85:u 1.2:j 1.8:j", 2.2)
 ok &= check("...«Блиц 60 с» counts against the clock", st["math"] == "0/2", st)
+_, st = run("0.1:ofluid 0.2:a0,1,0", 3.0, "fluid_down")
+f = [int(v) for v in st["fluid"].split("/")]
+ok &= check("Жидкость: held upright, it all lies in the lower half, every drop a lit dot", st["screen"] == "fluid" and f[0] > 200 and f[1] >= f[0] - 3, st)
+_, st = run("0.1:ofluid 0.2:a0,1,0 2.0:a1,0,0", 5.0)
+f = [int(v) for v in st["fluid"].split("/")]
+ok &= check("...turned on its side, it pours to the left half", f[2] >= f[0] - 15, st)
+_, st = run("0.1:ofluid 0.2:a0,1,0 1.0:d233,233 1.05:u", 1.5, "fluid_picker")
+ok &= check("...a tap opens the colours and sizes", st["fluid"].endswith("/1"), st)
+_, st = run("0.1:ofluid 0.2:a0,1,0 1.0:d233,233 1.05:u 1.4:d332,293 1.45:u", 2.5, "fluid_rainbow")
+ok &= check("...a colour closes it", st["fluid"].endswith("/0"), st)
+_, st = run("0.1:ofluid 0.2:a0,1,0 1.0:d233,233 1.05:u 1.4:d133,396 1.45:u", 2.5)
+ok &= check("...the small dots: more of them", int(st["fluid"].split("/")[0]) > 400, st)
 react_go = "0.1:oreact 0.6:d233,274 0.65:u"  # «Реакция», then «Играть»
 _, st = run("0.1:oreact", 1.0)
 ok &= check("Реакция: in the games, opens on its menu", st["screen"] == "react" and st["react"] == "0/-1/0/0", st)
@@ -478,7 +490,7 @@ for theme in (1, 3):
     faces, _ = zip(*[run(f"0.05:H{theme} 0.1:I{f} 0.2:oclock", 0.6, f"face{f}") for f in (-1, 0, 1, 2, 4)])
     same = [i for i in range(1, 5) for j in range(i) if faces[i].tobytes() == faces[j].tobytes() and not (theme == 1 and {i, j} == {0, 2})]
     ok &= check(f"theme {theme}: every face draws something of its own", not same and all(f.getbbox() for f in faces), same)
-app_ids = ["bt", "clock", "aquarium", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "math", "react", "pairs", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
+app_ids = ["bt", "clock", "aquarium", "fluid", "care", "qr", "noise", "badge", "games", "xo", "eight", "coin", "dice", "maze", "math", "react", "pairs", "timer", "stopwatch", "torch", "ball", "style", "notify", "music", "camera", "remote"]
 # the maze: the physics on its own (perfect mazes, a steered ball gets out, nothing shakes it through a wall), then the app
 r = subprocess.run([os.path.join(os.path.dirname(sim), "maze_test")], capture_output=True, text=True)
 ok &= check("maze: perfect mazes, a steered ball gets out, never through a wall (maze_test)", r.returncode == 0, r.stderr.strip())

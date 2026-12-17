@@ -45,6 +45,7 @@
 #include "theme.h"
 #include "voice.h"
 #include "parrot.h"
+#include "fluid.h"
 #include "mathgame.h"
 #include "pairs.h"
 #include "reaction.h"
@@ -270,10 +271,11 @@ int main(int argc, char **argv)
            in.fun, in.love, in.walk, ((const pet_t *)pip_pet())->dirt, in.day_mood);
     pet_why_t why;
     int base = pet_mood_why(pip_pet(), 0, &why);
-    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s parrot=%d dirt=%.2f math=%d/%d react=%d/%d/%d/%d pairs=%d/%d/%d %s\n",
+    printf("status: mood=%s reaction=%s steps=%d face_down=%d asleep=%d auto=%d screen=%s theme=%d phone=%s shots=%d base=%s why=%d.%d display=%d eco=%d mic=%d face=%d panel=%d shade=%d bright=%d food=%s parrot=%d dirt=%.2f math=%d/%d react=%d/%d/%d/%d pairs=%d/%d/%d fluid=%d/%d/%d/%d %s\n",
            in.mood, in.reaction, in.steps, in.face_down, in.asleep, in.auto_mood, shell_where(), theme_index(),
            *fake_phone_last() ? fake_phone_last() : "-", fake_phone_shots(), pip_mood_name(base), why.kind, why.which, pip_display_on(), pip_eco_on(), pip_mic_wanted(),
            clock_face_get(), pip_panel_shown(), shade_state(), shade_brightness(), pip_food_name(), parrot_state(), ((const pet_t *)pip_pet())->dirt, math_passed(), math_screen(), reaction_screen(), reaction_state(), reaction_round(), reaction_best(),
-           pairs_screen(), pairs_found(), pairs_moves(), fake_host_report());
+           pairs_screen(), pairs_found(), pairs_moves(), fluid_drops(), fluid_drops_low(), fluid_drops_left(),
+           fluid_picker(), fake_host_report());
     return pclose(ff) ? 1 : 0;
 }
